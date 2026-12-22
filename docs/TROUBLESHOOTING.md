@@ -33,13 +33,13 @@ report: `adb logcat -d | grep -E "ClockBridge|ClockCore|KioskNav" > clock-log.tx
 | Swiping from the top or bottom edge does nothing | The nav bar and quick panel are KioskNav, an accessibility service. `adb shell settings put secure enabled_accessibility_services org.kioskclock.nav/org.kioskclock.nav.NavService` and `adb shell settings put secure accessibility_enabled 1`. |
 | No keyboard when typing (Wi-Fi password) | `adb shell ime set rkr.simplekeyboard.inputmethod/.latin.LatinIME` |
 | Screen stays black | It may be the "screen off" black screen: tap it. A tap on the top doesn't wake it unless a gesture is set to *Screen on / off*. |
-| The tour shows again / never shows | It shows once per fresh setup. Show it any time: quick panel → **Clock** → *Show the tour*. |
+| The tour shows again / never shows | It shows once per fresh setup. Show it any time: quick panel → **Clock** → System → *Show the tour*. |
 
 ## Media and Bluetooth
 
 | Symptom | Fix |
 |---|---|
-| No mini player / ♫ when music plays | Quick panel → **Clock** → *Media controls*: *Automatic*. It hides while an alarm rings or the assistant listens. Needs the ROM's KioskNav (1.0.0+) in its privileged location; an adb-installed copy can't read media. |
+| No mini player / ♫ when music plays | Quick panel → **Clock** → *Pop-up player*: *Automatic*. It hides while an alarm rings or the assistant listens. Needs the ROM's KioskNav (1.0.0+) in its privileged location; an adb-installed copy can't read media. |
 | No album art | Your phone decides what it sends over Bluetooth; title and artist always come through, cover art often doesn't on this Android version. |
 | Phone can't find the clock | Tap the Bluetooth tile (not hold): the clock is visible for 2 minutes and shows *Ready to pair*. |
 | SmartTube is hard to use with touch | It's made for TV remotes. Use it as a cast target: SmartTube → Settings → **Remote control**; on your phone, YouTube → Settings → General → **Watch on TV** → *Connect using TV code*. SmartTube has to be open to receive a cast. |
@@ -84,6 +84,6 @@ report: `adb logcat -d | grep -E "ClockBridge|ClockCore|KioskNav" > clock-log.tx
 
 ## Starting over
 
-- **Factory reset** (keeps the ROM, wipes your settings): Android Settings (quick panel → hold the Settings tile) → System → Reset options → Erase all data. On the next boot the ROM sets itself up again (home app, keyboard, disabled apps, tour). You'll need to set up Kiosk Satellite again, including the microphone gain.
+- **Factory reset** (keeps the ROM, wipes your settings): Android Settings (quick panel → **Clock** → System → *Android settings*) → System → Reset options → Erase all data. On the next boot the ROM sets itself up again (home app, keyboard, disabled apps, tour). You'll need to set up Kiosk Satellite again, including the microphone gain.
 - **Back to stock firmware**: `./clockrom.sh restore` writes your own backup (`./clockrom.sh backup`, step one of the install) back. The bootloader stays unlocked (orange warning); see [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) for a full return.
 - **No backup?** You need one from *your* clock (it holds the clock's serial and calibration data); there is no generic image to download.

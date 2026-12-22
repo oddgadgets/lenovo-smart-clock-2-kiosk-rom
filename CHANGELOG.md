@@ -2,6 +2,18 @@
 
 Clocks on 1.0.1 or newer update the ROM's apps by themselves over Wi-Fi. Releases marked **flash** also change the image: rebuild and `./clockrom.sh flash` (keeps your data).
 
+## 1.2.0 (unreleased)
+The clock's own screens, redone. Updates over Wi-Fi; nothing to flash.
+- **One look everywhere:** real icons instead of text symbols, pill sliders with the icon inside, rounded cards, short texts. Screens slide or fade in and out; taps give a small press and a soft tick (*Touch sounds*, on by default; off on the clock or in Home Assistant).
+- **Quick settings:** five tiles with their state (Wi-Fi · Bluetooth · Night light · Screen off · Clock). Tap Wi-Fi for Wi-Fi settings. No hidden long-press actions any more: *Restart* (with a confirmation) and *Android settings* moved to **Clock → System**. Swipe up anywhere on the panel to close it.
+- **Clock settings:** a back arrow at the top instead of *Done* at the bottom. Every setting shows its control right on its row: up to four choices are one tap on a segmented control; longer lists (button actions, indicator style) open a picker. Restart asks first; API token and the Kiosk Satellite QR code open in a small dialog. Follows changes from Home Assistant while open.
+- **Tour:** one card per topic, shows your actual button settings, and ends with a **QR code** for Kiosk Satellite's setup page (it waits for Wi-Fi if the clock isn't connected yet). The same QR code is under **Clock → Home Assistant**.
+- **Pairing prompt:** a chime, the code in large digits, a countdown; nothing else on screen can be tapped by mistake.
+- **Alarms come first:** an alarm, timer, intercom or the voice assistant closes the quick panel, settings and tour, so Snooze/Stop is never covered. The mini player stays away from prompts and the tour.
+- **Fixes:** the SmartTube row in settings now shows *Installing…* and refreshes when done; the screen can't stay black after a crash or update during *Screen off*; Home Assistant's token instructions said "swipe up" (it's down from the top).
+- **Windows:** `clockrom.sh` runs in WSL 2 (untested; see docs/WINDOWS.md) and says so instead of refusing.
+- Home Assistant: *Touch sounds* switch; media control options match the clock's wording.
+
 ## 1.1.2 (2026-11-27)
 - The clock's apps carry the release version again (1.1.1 shipped them as 1.1.0, so Home Assistant kept offering an update). They update over Wi-Fi; nothing else changes.
 

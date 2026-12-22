@@ -5,7 +5,7 @@ Turns a Lenovo Smart Clock 2 (CD‑24502F, MediaTek MT8167S, Android 10, 1 GB RA
 > **Disclaimer.** Not affiliated with Lenovo, Google or MediaTek. This repository contains **only scripts, our own apps and documentation — no Lenovo firmware**. You build the ROM from a backup of *your own* clock. Unlocking and flashing can brick a device; the backup/restore path documented here is tested on one unit, not guaranteed for yours. Use at your own risk.
 
 ## Status
-**1.1.2**, built from stock firmware **1.2.2.627** and running daily on a real clock. Tested on one unit. What changed per release: [CHANGELOG.md](CHANGELOG.md); still open (factory-reset test, out-of-the-box Kiosk defaults): [docs/TODO.md](docs/TODO.md).
+**1.2.0**, built from stock firmware **1.2.2.627** and running daily on a real clock. Tested on one unit. What changed per release: [CHANGELOG.md](CHANGELOG.md); still open (factory-reset test, out-of-the-box Kiosk defaults): [docs/TODO.md](docs/TODO.md).
 
 ## What you get
 | | |
@@ -17,7 +17,7 @@ Turns a Lenovo Smart Clock 2 (CD‑24502F, MediaTek MT8167S, Android 10, 1 GB RA
 | **Media controls** | anything that plays (Bluetooth from your phone, Kiosk Satellite, SmartTube): a mini player at the bottom, a full player with art, controls and volume from ♫; stays out of the way of alarms and the voice assistant |
 | **Bluetooth speaker** | tap the Bluetooth tile, pair *Smart Clock 2* from your phone, play |
 | **Extras** | optional apps installed from their official releases and kept updated: **SmartTube** (YouTube without Google services, a cast target for the YouTube app) |
-| **Quick settings** | swipe down from the top edge: brightness + Auto, volume, dock light, Wi‑Fi, Bluetooth (tap: pair a phone), Night light, screen off (tap to wake), restart, Settings (tap: clock settings, hold: Android Settings) |
+| **Quick settings** | swipe down from the top edge: brightness + Auto, volume, dock light, Wi‑Fi, Bluetooth (tap: pair a phone), Night light, Screen off (tap to wake), **Clock** (the clock's own settings, Android Settings, restart) |
 | **Hardware** | volume keys with click (they set the alarm volume while one rings); a firm tap on top snoozes a ringing alarm, a double tap stops it (like stock); wake-up light: the dock light and/or HA lights fade in before an alarm; hold Vol+ / Vol− and both taps can each be set to a shortcut (voice assistant, play/pause, mute, dock light, night light, screen off/toggle, alarm snooze/stop, or just an HA event); mic‑switch indicator (several styles); dock events |
 | **Home Assistant** | **Kiosk Clock integration** (HACS): the clock is discovered automatically; dock light, phone charging, mic switch, screen, settings and tap/button triggers as entities, no YAML — [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) |
 | **Out of the box** | first boot after flash/reset sets home app, keyboard, nav bar, disables leftovers, no screen timeout — no Google setup |
@@ -38,7 +38,7 @@ vbmeta_system re-signed with your own AVB key (dm-verity stays on); bootloader u
 Why not root/Magisk: modules live in /data and vanish on a factory reset. Why not a GSI/LineageOS: Lenovo's dock service lives in the stock framework. See [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Quick start
-You need: a Smart Clock 2 on firmware **1.2.2.627**, a pogo‑pin USB connection ([upstream guide](https://github.com/ThomasPrior/LenovoSmartClock2); the wireless-charging dock's USB‑A port is power only, it can't flash), and a Mac or Linux PC (tested on macOS; Linux should work but is untested; Windows isn't supported). `./clockrom.sh doctor --install` installs the rest — e2fsprogs, adb, libusb and [mtkclient](https://github.com/bkerler/mtkclient) — asking before each step (mtkclient 1.6.3 was used on a real clock; the installer fetches the current release).
+You need: a Smart Clock 2 on firmware **1.2.2.627**, a pogo‑pin USB connection ([upstream guide](https://github.com/ThomasPrior/LenovoSmartClock2); the wireless-charging dock's USB‑A port is power only, it can't flash), and a Mac or Linux PC (tested on macOS; Linux should work but is untested; Windows through WSL 2 is untested: [docs/WINDOWS.md](docs/WINDOWS.md)). `./clockrom.sh doctor --install` installs the rest — e2fsprogs, adb, libusb and [mtkclient](https://github.com/bkerler/mtkclient) — asking before each step (mtkclient 1.6.3 was used on a real clock; the installer fetches the current release).
 
 ```bash
 git clone https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom && cd lenovo-smart-clock-2-kiosk-rom
@@ -52,9 +52,9 @@ Nothing is written to the clock unless you type the confirmation word the script
 `build` fetches the latest Kiosk Satellite (GitHub) and Simple Keyboard (F‑Droid) and checks every APK's package, signing certificate, 32‑bit ARM code and Android 10 compatibility before it goes in. With the Android SDK (platform 29, build‑tools 34, Java 21) our own apps are built from source; without it, the signed APKs from this repo's latest release are used.
 
 ### First steps after flashing
-1. **The tour** shows the edge controls once (swipe down from the top: quick settings; up from the bottom: Back · Home). Again any time: quick panel → **Clock** → *Show the tour*.
-2. **Wi-Fi**: quick panel → hold the Wi-Fi tile.
-3. **Kiosk Satellite**: on your phone open `http://<clock-ip>:2324` (the IP is in quick panel → **Clock**) and connect it to Home Assistant there, not on the 4-inch screen.
+1. **The tour** shows the edge controls once (swipe down from the top: quick settings; up from the bottom: Back · Home). Again any time: quick panel → **Clock** → System → *Show the tour*.
+2. **Wi-Fi**: quick panel → tap the Wi-Fi tile.
+3. **Kiosk Satellite**: scan the QR code on the tour's last page (or quick panel → **Clock** → *Set up Kiosk Satellite*) with your phone and connect it to Home Assistant there, not on the 4-inch screen.
 4. **Microphone gain**: in Kiosk Satellite → **Microphone**, set the gain to about **+15–20 dB**. The default is too quiet for this clock, and *"OK Nabu"* won't trigger.
 5. **A clock that works offline**: Kiosk Satellite → **Screensavers** → *Clock*, with *Night mode* (and *Turn screen off at night after* if you like the stock dark-room behaviour).
 6. **Home Assistant**: add the *Kiosk Clock* integration (below) and tap **Allow** on the clock.
@@ -67,7 +67,7 @@ This repository ships **no Lenovo or Google binaries**: they're copyrighted and 
 - **Google WebView**: the clock's own WebView is Chromium 74 (2019), too old for current Home Assistant dashboards. Download Android System WebView from **[APKMirror](https://www.apkmirror.com/apk/google-inc/android-system-webview/)**: latest **stable** release (not Beta/Dev/Canary) → variant **armeabi‑v7a**, **nodpi**, minimum Android ≤ 10 → the plain **.apk** (not an `.apkm` bundle, not Trichrome). Pass it with `--webview FILE`. The script refuses a wrong variant or a file not signed by Google. Already have a newer WebView on the clock? `--webview-from-device` pulls it over adb. `--no-webview` keeps WebView 74.
 
 ## Home Assistant
-Install the **Kiosk Clock** integration from this repository with HACS (*Custom repositories* → this repo's URL, type *Integration*), restart HA, and the clock appears under *Discovered*. Pair it by tapping **Allow** on the clock (or enter the token from quick panel → **Clock** → **Show token**) and you get the dock light, phone and mic switch sensors, screen buttons, settings and tap/button triggers. Details and the YAML fallback: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+Install the **Kiosk Clock** integration from this repository with HACS (*Custom repositories* → this repo's URL, type *Integration*), restart HA, and the clock appears under *Discovered*. Pair it by tapping **Allow** on the clock (or enter the token from quick panel → **Clock** → *API token*) and you get the dock light, phone and mic switch sensors, screen buttons, settings and tap/button triggers. Details and the YAML fallback: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 
 Starter automation: the **Kiosk Clock gesture** blueprint ([import it](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom/blob/main/blueprints/automation/kioskclock/gesture_action.yaml)) runs your actions on a tap, double tap or button hold. Example dashboards: [docs/examples](docs/examples).
 

@@ -1,4 +1,4 @@
-"""Automatic app updates switch: unset = on; turning it off writes 0 on the clock."""
+"""Switches: unset = on; turning one off writes 0 on the clock."""
 
 from __future__ import annotations
 
@@ -18,3 +18,13 @@ async def test_app_updates_switch(hass: HomeAssistant, mock_clock, config_entry)
     q = [c for c in mock_clock.mock_calls if c[0] == "POST" and str(c[1]).startswith(f"{BASE}/api/settings")][-1][1].query
     assert (q["key"], q["value"]) == ("kioskclock_app_updates", "0")
     assert hass.states.get("switch.smart_clock_2_ab12_automatic_app_updates").state == "off"
+
+
+async def test_ui_sounds_switch(hass: HomeAssistant, mock_clock, config_entry) -> None:
+    await _setup(hass, config_entry)
+    assert hass.states.get("switch.smart_clock_2_ab12_touch_sounds").state == "on"
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.smart_clock_2_ab12_touch_sounds"}, blocking=True
+    )
+    q = [c for c in mock_clock.mock_calls if c[0] == "POST" and str(c[1]).startswith(f"{BASE}/api/settings")][-1][1].query
+    assert (q["key"], q["value"]) == ("kioskclock_ui_sounds", "0")

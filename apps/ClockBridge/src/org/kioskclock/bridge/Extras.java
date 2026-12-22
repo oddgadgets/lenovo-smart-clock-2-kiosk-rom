@@ -39,6 +39,14 @@ final class Extras {
 
     Extras(BridgeService svc) { this.svc = svc; }
 
+    /** Service (re)start: an install that was running when the clock restarted won't finish, so say so. */
+    void clearStale() {
+        for (Extra e : ALL) {
+            String st = Settings.Global.getString(svc.getContentResolver(), "kioskclock_extra_" + e.id);
+            if (st != null && st.startsWith("installing") && !installed(e)) state(e, "failed: interrupted by a restart");
+        }
+    }
+
     static Extra find(String id) {
         for (Extra e : ALL) if (e.id.equals(id)) return e;
         return null;

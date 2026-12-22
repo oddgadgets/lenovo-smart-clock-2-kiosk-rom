@@ -1,4 +1,4 @@
-"""On/off ClockBridge settings: automatic app updates, ClockCore's mic anchor."""
+"""On/off ClockBridge settings: automatic app updates, touch sounds, ClockCore's mic anchor."""
 
 from __future__ import annotations
 
@@ -26,6 +26,8 @@ class ClockSwitchDescription(SwitchEntityDescription):
 SWITCHES = (
     # Newer ClockBridge / KioskNav from this project's GitHub releases (unset = on).
     ClockSwitchDescription(key="app_updates", setting="kioskclock_app_updates", entity_category=EntityCategory.CONFIG),
+    # KioskNav's tick on taps and toggles (unset = on). Only on clocks whose ClockBridge reports it.
+    ClockSwitchDescription(key="ui_sounds", setting="kioskclock_ui_sounds", entity_category=EntityCategory.CONFIG),
     # ClockCore holds the mic at 48 kHz for the MT8167 audio bug; off once Kiosk Satellite records at 48 kHz itself.
     ClockSwitchDescription(key="mic_anchor", setting="kioskclock_mic_anchor", entity_category=EntityCategory.CONFIG,
                            entity_registry_enabled_default=False),

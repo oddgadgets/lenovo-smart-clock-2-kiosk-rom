@@ -1,9 +1,6 @@
 package org.kioskclock.nav;
 
-import android.graphics.Color;
-import android.graphics.PixelFormat;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -23,8 +20,8 @@ import android.widget.TextView;
  * Media controls for whatever plays (Bluetooth from a phone, Kiosk Satellite, SmartTube, ...):
  *  - mini player: a small bar at the bottom while something plays; tap = full player, swipe
  *    sideways = hide it until that music stops (kioskclock_media_controls = auto, the default);
- *  - full player: slides in from the right with art, title, artist, source, progress and
- *    previous / play-pause / next; swipe right, tap outside or ✕ closes it;
+ *  - full player: slides in from the right with art, title, artist, source, progress,
+ *    previous / play-pause / next and volume; swipe right, tap outside or ✕ closes it;
  *  - the nav bar's third slot shows ♫ while there is something to control (auto and manual).
  * kioskclock_media_controls: auto | manual (only via ♫) | off.
  * Gets out of the way while an alarm or timer rings or the voice assistant is active (Kiosk
@@ -34,6 +31,7 @@ import android.widget.TextView;
 final class MediaUi extends android.content.BroadcastReceiver implements MediaWatcher.Listener {
     static final String SETTING = "kioskclock_media_controls";
     private static final long PAUSED_KEEP_MS = 30_000, FULL_IDLE_MS = 30_000;
+    private static final int FULL_W = 440, MINI_W = 560;
     private static final String KS = "me.jxl.kiosk_satellite.event.";
     private static final String[] BUSY = {"ALARM_RINGING", "ALARM_SUNRISE", "VS_TIMER_FINISHED", "VS_STARTED", "INTERCOM_RINGING", "INTERCOM_IN_CALL"};
     private static final String[] FREE = {"ALARM_SNOOZED", "ALARM_STOPPED", "ALARM_SILENCED", "VS_TIMER_DISMISSED",
@@ -41,7 +39,6 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
     private boolean busy;
     private final Runnable idleClose = this::closeFull;
     private final Runnable busyTimeout = () -> { busy = false; refreshMini(); };
-    private SeekBar volume;
 
     private final NavService svc;
     private final WindowManager wm;
@@ -50,14 +47,14 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
     private final Runnable tick = this::tick;
     private final Runnable pausedTimeout = this::refreshMini;
 
-    private View mini;
-    private TextView miniTitle, miniArtist, miniPlay;
-    private ImageView miniArt;
-    private View full;
-    private TextView fullTitle, fullArtist, fullSource, fullPlay, fullPrev, fullNext, fullPos, fullDur, fullNoArt;
-    private ImageView fullArt;
-    private SeekBar seek;
-    private boolean seeking;
+    private Overlay mini;
+    private TextView miniTitle, miniArtist;
+    private ImageView miniArt, miniPlay;
+    private Overlay full;
+    private TextView fullTitle, fullArtist, fullSource, fullPos, fullDur, popupToggle;
+    private ImageView fullArt, fullNoArt, fullPlay, fullPrev, fullNext;
+    private SeekBar seek, volume;
+    private boolean seeking, lastPlaying;
     /** App whose music the mini player was swiped away for; cleared once that music stops. */
     private String dismissedPkg;
     private Snackbar hint;
@@ -79,8 +76,14 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
 
     void stop() {
         try { svc.unregisterReceiver(this); } catch (IllegalArgumentException ignored) { }
-        watcher.stop(); hideMini(); closeFull(); handler.removeCallbacksAndMessages(null);
+        watcher.stop();
+        if (mini != null) mini.remove();
+        if (full != null) full.remove();
+        handler.removeCallbacksAndMessages(null);
     }
+
+    /** Test / screenshot data without a real media session (NavService's adb hook). */
+    void demo(boolean on) { watcher.demo(on); onMedia(watcher); }
 
     @Override
     public void onReceive(android.content.Context c, android.content.Intent i) {
@@ -112,8 +115,10 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
         if (n != null && !n.playing && pausedSince == 0) pausedSince = android.os.SystemClock.uptimeMillis();
         if (n != null && n.playing) pausedSince = 0;
         refreshMini();
-        if (full != null) { if (n == null) closeFull(); else fillFull(n); }
+        if (fullShown()) { if (n == null) closeFull(); else fillFull(n); }
     }
+
+    private boolean fullShown() { return full != null && full.isShown(); }
 
     // ---- mini player ----------------------------------------------------------------------------
 
@@ -122,15 +127,18 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
         boolean paused = n != null && !n.playing;
         boolean pausedLong = paused && pausedSince != 0 && android.os.SystemClock.uptimeMillis() - pausedSince > PAUSED_KEEP_MS;
         if (n == null || pausedLong || (dismissedPkg != null && !dismissedPkg.equals(watcher.pkg()))) dismissedPkg = null;
-        boolean want = n != null && "auto".equals(mode()) && full == null && !svc.isBlack() && !pausedLong && !busy
+        boolean want = n != null && "auto".equals(mode()) && !fullShown() && !svc.isBlack() && !svc.modalShown() && !pausedLong && !busy
                 && dismissedPkg == null;
         if (!want) { hideMini(); return; }
         if (mini == null) buildMini();
         miniTitle.setText(n.title);
         miniArtist.setText(n.artist == null ? n.source : n.artist + " · " + n.source);
-        miniPlay.setText(n.playing ? "❚❚" : "▶");
+        miniPlay.setImageDrawable(new Icon(n.playing ? Icon.PAUSE : Icon.PLAY, Ui.TEXT, 34));
+        miniPlay.setContentDescription(n.playing ? "Pause" : "Play");
         if (n.art != null) { miniArt.setImageBitmap(n.art); miniArt.setVisibility(View.VISIBLE); }
         else miniArt.setVisibility(View.GONE);
+        mini.view.setTranslationX(0);
+        mini.show();
         handler.removeCallbacks(pausedTimeout);
         if (paused) handler.postDelayed(pausedTimeout, PAUSED_KEEP_MS + 500);
     }
@@ -139,46 +147,44 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
         LinearLayout box = new LinearLayout(svc);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(12, 8, 12, 8);
-        box.setBackground(round(0xF0202124, 40));
+        box.setPadding(12, 8, 8, 8);
+        box.setBackground(Ui.round(0xF0202124, 40));
         miniArt = new ImageView(svc);
         miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        miniArt.setClipToOutline(true);
+        miniArt.setBackground(Ui.round(Ui.SURFACE, 12));
         box.addView(miniArt, new LinearLayout.LayoutParams(58, 58));
         LinearLayout texts = new LinearLayout(svc);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(16, 0, 8, 0);
-        miniTitle = line(17, Color.WHITE, true);
-        miniArtist = line(13, 0xFFBDC1C6, false);
+        miniTitle = line(17, Ui.TEXT, true);
+        miniArtist = line(13, Ui.TEXT_DIM, false);
         texts.addView(miniTitle);
         texts.addView(miniArtist);
         box.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        miniPlay = control("▶", 26);
-        miniPlay.setOnClickListener(v -> watcher.playPause());
-        box.addView(miniPlay, new LinearLayout.LayoutParams(76, 64));
+        miniPlay = Ui.iconButton(svc, Icon.PLAY, Ui.TEXT, 34, v -> watcher.playPause());
+        box.addView(miniPlay, new LinearLayout.LayoutParams(68, 64));
         box.setOnTouchListener(new Swipe(this, false));
 
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(560, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        WindowManager.LayoutParams p = Ui.overlay(MINI_W, ViewGroup.LayoutParams.WRAP_CONTENT, Ui.NOT_FOCUSABLE,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         p.y = 22;   // clear of the 12 px swipe-up strip
-        mini = box;
-        wm.addView(box, p);
+        mini = new Overlay(wm, box, p).slide(0, 60).timing(220, 160);
     }
 
     private void hideMini() {
         handler.removeCallbacks(pausedTimeout);
-        if (mini != null) { wm.removeView(mini); mini = null; }
+        if (mini != null) mini.hide();
     }
 
     void dismissMini() {
         dismissedPkg = watcher.pkg();
-        hideMini();
+        handler.removeCallbacks(pausedTimeout);
+        if (mini != null) mini.remove();
         // First time only: say how to turn the pop-up off for good.
         if (!"1".equals(Settings.Global.getString(svc.getContentResolver(), "kioskclock_media_hint_shown"))) {
             if (hint == null) hint = new Snackbar(svc);
-            hint.show("Hidden until the music stops · ♫ → Pop-up player: Off to stop it showing");
+            hint.show(Icon.MUSIC, "Hidden until the music stops. No more pop-ups: open the player, tap Pop-up");
             try { Settings.Global.putString(svc.getContentResolver(), "kioskclock_media_hint_shown", "1"); }
             catch (SecurityException ignored) { }
         }
@@ -197,7 +203,9 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
         touched();
         hideMini();
         if (full == null) buildFull();
+        full.view.setTranslationX(0);
         fillFull(n);
+        full.show();
         handler.removeCallbacks(tick);
         handler.post(tick);
     }
@@ -211,44 +219,52 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
     void closeFull() {
         handler.removeCallbacks(idleClose);
         handler.removeCallbacks(tick);
-        if (full != null) { wm.removeView(full); full = null; }
-        refreshMini();
+        if (full != null && full.isShown()) {
+            full.hide();
+            handler.postDelayed(this::refreshMini, 170);
+        } else {
+            refreshMini();
+        }
     }
 
     private void buildFull() {
-        LinearLayout box = new LinearLayout(svc);
+        LinearLayout box = new FullRoot(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(28, 12, 28, 12);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF5202124);
-        bg.setCornerRadii(new float[]{36, 36, 0, 0, 0, 0, 36, 36});
-        box.setBackground(bg);
+        box.setPadding(24, 10, 24, 12);
+        box.setBackground(Ui.round(0xF7202124, 36, 0, 0, 36));
 
         LinearLayout top = new LinearLayout(svc);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        fullSource = line(14, 0xFF9AA0A6, false);
+        fullSource = line(14, Ui.TEXT_FAINT, false);
         top.addView(fullSource, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        popupToggle = control("", 13);
-        popupToggle.setPadding(16, 6, 16, 6);
+        popupToggle = Ui.text(svc, "Pop-up", 13, Ui.TEXT);
+        popupToggle.setGravity(Gravity.CENTER);
+        popupToggle.setPadding(18, 6, 18, 6);
         popupToggle.setOnClickListener(v -> {
-            setPopup(!"auto".equals(mode()));
+            boolean on = !"auto".equals(mode());
+            setPopup(on);
+            Sound.toggle(svc, on);
             paintPopupToggle();
             touched();
         });
+        Ui.give(popupToggle);
         top.addView(popupToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 44));
         paintPopupToggle();
-        TextView close = control("✕", 22);
-        close.setOnClickListener(v -> closeFull());
-        top.addView(close, new LinearLayout.LayoutParams(64, 52));
+        ImageView close = Ui.iconButton(svc, Icon.CLOSE, Ui.TEXT, 28, v -> closeFull());
+        close.setContentDescription("Close");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(60, 56);
+        clp.setMargins(8, 0, 0, 0);
+        top.addView(close, clp);
         box.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout artFrame = new FrameLayout(svc);
-        artFrame.setBackground(round(0xFF3C4043, 20));
+        artFrame.setBackground(Ui.round(Ui.SURFACE, 20));
+        artFrame.setClipToOutline(true);
         fullArt = new ImageView(svc);
         fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         artFrame.addView(fullArt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        fullNoArt = control("♫", 48);
+        fullNoArt = Ui.icon(svc, Icon.MUSIC, Ui.TEXT_FAINT, 64);
         artFrame.addView(fullNoArt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // Art beside the text: the panel is 480 px tall, so a stacked layout wouldn't fit.
         LinearLayout info = new LinearLayout(svc);
@@ -258,10 +274,10 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
         LinearLayout texts = new LinearLayout(svc);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(20, 0, 0, 0);
-        fullTitle = line(20, Color.WHITE, true);
+        fullTitle = line(20, Ui.TEXT, true);
         fullTitle.setSingleLine(false);
         fullTitle.setMaxLines(2);
-        fullArtist = line(15, 0xFFBDC1C6, false);
+        fullArtist = line(15, Ui.TEXT_DIM, false);
         texts.addView(fullTitle);
         texts.addView(fullArtist);
         info.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -271,11 +287,12 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
 
         seek = new SeekBar(svc);
         seek.setPadding(16, 14, 16, 4);
+        tint(seek);
         seek.setOnSeekBarChangeListener(new Seek(this));
         box.addView(seek, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout times = new LinearLayout(svc);
-        fullPos = line(12, 0xFF9AA0A6, false);
-        fullDur = line(12, 0xFF9AA0A6, false);
+        fullPos = line(12, Ui.TEXT_FAINT, false);
+        fullDur = line(12, Ui.TEXT_FAINT, false);
         fullDur.setGravity(Gravity.END);
         times.addView(fullPos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         times.addView(fullDur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -284,66 +301,64 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
 
         LinearLayout ctl = new LinearLayout(svc);
         ctl.setGravity(Gravity.CENTER);
-        fullPrev = control("◀◀", 26);
-        fullPrev.setOnClickListener(v -> watcher.previous());
-        fullPlay = control("▶", 34);
-        fullPlay.setBackground(round(0xFF8AB4F8, 60));
-        fullPlay.setTextColor(0xFF202124);
-        fullPlay.setOnClickListener(v -> watcher.playPause());
-        fullNext = control("▶▶", 26);
-        fullNext.setOnClickListener(v -> watcher.next());
-        ctl.addView(fullPrev, new LinearLayout.LayoutParams(100, 84));
-        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(100, 84);
+        fullPrev = Ui.iconButton(svc, Icon.PREV, Ui.TEXT, 36, v -> watcher.previous());
+        fullPrev.setContentDescription("Previous");
+        fullPlay = Ui.iconButton(svc, Icon.PLAY, Ui.ON_ACCENT, 42, v -> watcher.playPause());
+        fullPlay.setBackground(Ui.ripple(Ui.round(Ui.ACCENT, 60), 60));
+        fullNext = Ui.iconButton(svc, Icon.NEXT, Ui.TEXT, 36, v -> watcher.next());
+        fullNext.setContentDescription("Next");
+        ctl.addView(fullPrev, new LinearLayout.LayoutParams(96, 84));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(108, 84);
         pp.setMargins(20, 0, 20, 0);
         ctl.addView(fullPlay, pp);
-        ctl.addView(fullNext, new LinearLayout.LayoutParams(100, 84));
+        ctl.addView(fullNext, new LinearLayout.LayoutParams(96, 84));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cp.setMargins(0, 8, 0, 0);
+        cp.setMargins(0, 6, 0, 0);
         box.addView(ctl, cp);
 
-        // Speaker volume (media stream), like the volume slider on other smart displays' now-playing screen.
-        LinearLayout vol = new LinearLayout(svc);
-        vol.setGravity(Gravity.CENTER_VERTICAL);
-        vol.setPadding(8, 10, 8, 0);
-        vol.addView(control("🔈", 16), new LinearLayout.LayoutParams(44, 44));
+        // Speaker volume (media stream): the same pill slider as in quick settings.
         android.media.AudioManager am = svc.getSystemService(android.media.AudioManager.class);
-        volume = new SeekBar(svc);
-        volume.setMax(am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+        volume = Slider.create(svc, Icon.VOLUME, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+        volume.setContentDescription("Volume");
         volume.setOnSeekBarChangeListener(new Volume(this, am));
-        vol.addView(volume, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        box.addView(vol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Slider.HEIGHT);
+        vp.setMargins(4, 14, 4, 0);
+        box.addView(volume, vp);
         box.setOnTouchListener(new Swipe(this, true));
 
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(440, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-                PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.END | Gravity.TOP;
-        full = box;
-        wm.addView(box, p);
-        box.setTranslationX(440);
-        box.animate().translationX(0).setDuration(180).start();
+        WindowManager.LayoutParams p = Ui.overlay(FULL_W, ViewGroup.LayoutParams.MATCH_PARENT, Ui.NOT_FOCUSABLE | Ui.WATCH_OUTSIDE,
+                Gravity.END | Gravity.TOP);
+        full = new Overlay(wm, box, p).slide(FULL_W, 0).timing(220, 180);
     }
 
-    private TextView popupToggle;
+    private static void tint(SeekBar s) {
+        s.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        s.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.SURFACE_HI));
+    }
 
-    /** "Pop-up player: On/Off" in the full player: the automatic mini player, without a trip to settings. */
+    /** "Pop-up" in the full player: the automatic mini player, without a trip to settings. */
     private void paintPopupToggle() {
         if (popupToggle == null) return;
         boolean on = "auto".equals(mode());
-        popupToggle.setText(on ? "Pop-up player: On" : "Pop-up player: Off");
-        popupToggle.setTextColor(on ? 0xFF202124 : Color.WHITE);
-        popupToggle.setBackground(round(on ? 0xFF8AB4F8 : 0xFF3C4043, 30));
+        popupToggle.setText(on ? "Pop-up: On" : "Pop-up: Off");
+        popupToggle.setTextColor(on ? Ui.ON_ACCENT : Ui.TEXT);
+        popupToggle.setBackground(Ui.ripple(Ui.round(on ? Ui.ACCENT : Ui.SURFACE, 30), 30));
     }
 
     private void fillFull(MediaWatcher.Now n) {
         fullSource.setText(n.source);
         fullTitle.setText(n.title);
         fullArtist.setText(n.artist == null ? "" : n.artist);
-        fullPlay.setText(n.playing ? "❚❚" : "▶");
-        fullPrev.setAlpha(n.canPrev ? 1f : 0.35f);
-        fullNext.setAlpha(n.canNext ? 1f : 0.35f);
+        if (fullPlay.getDrawable() == null || n.playing != lastPlaying) {
+            fullPlay.setImageDrawable(new Icon(n.playing ? Icon.PAUSE : Icon.PLAY, Ui.ON_ACCENT, 42));
+            fullPlay.setContentDescription(n.playing ? "Pause" : "Play");
+            lastPlaying = n.playing;
+        }
+        fullPrev.setAlpha(n.canPrev ? 1f : 0.3f);
+        fullPrev.setEnabled(n.canPrev);
+        fullNext.setAlpha(n.canNext ? 1f : 0.3f);
+        fullNext.setEnabled(n.canNext);
         if (n.art != null) { fullArt.setImageBitmap(n.art); fullNoArt.setVisibility(View.GONE); }
         else { fullArt.setImageDrawable(null); fullNoArt.setVisibility(View.VISIBLE); }
         boolean timed = n.duration > 0;
@@ -352,13 +367,16 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
         seek.setMax((int) Math.min(Integer.MAX_VALUE, n.duration / 1000));
         if (!seeking) seek.setProgress((int) (MediaWatcher.position(n) / 1000));
         fullPos.setText(timed ? time(MediaWatcher.position(n)) : "");
-        if (volume != null && !volume.isPressed())
-            volume.setProgress(svc.getSystemService(android.media.AudioManager.class).getStreamVolume(android.media.AudioManager.STREAM_MUSIC));
         fullDur.setText(timed ? time(n.duration) : "");
+        android.media.AudioManager am = svc.getSystemService(android.media.AudioManager.class);
+        int v = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        if (volume != null && !volume.isPressed()) volume.setProgress(v);
+        if (volume != null) Slider.icon(volume, v == 0 ? Icon.VOLUME_OFF : Icon.VOLUME);
+        paintPopupToggle();
     }
 
     private void tick() {
-        if (full == null) return;
+        if (!fullShown()) return;
         MediaWatcher.Now n = watcher.now();
         if (n != null) fillFull(n);
         handler.postDelayed(tick, 1000);
@@ -373,36 +391,18 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
     }
 
     private TextView line(int sp, int color, boolean bold) {
-        TextView t = new TextView(svc);
-        t.setTextSize(sp);
-        t.setTextColor(color);
+        TextView t = Ui.text(svc, "", sp, color);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
 
-    private TextView control(String label, int sp) {
-        TextView t = new TextView(svc);
-        t.setText(label);
-        t.setTextSize(sp);
-        t.setTextColor(Color.WHITE);
-        t.setGravity(Gravity.CENTER);
-        return t;
-    }
-
-    private static GradientDrawable round(int color, float r) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(r);
-        return d;
-    }
-
     /** Sideways swipe: mini player = hide for this track; full player = swipe right closes. */
     private static final class Swipe implements View.OnTouchListener {
         private final MediaUi ui;
         private final boolean full;
-        private float downX;
+        private float downX = Float.NaN;
         private boolean moved;
         Swipe(MediaUi ui, boolean full) { this.ui = ui; this.full = full; }
 
@@ -418,21 +418,58 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
                     moved = false;
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (Float.isNaN(downX)) { downX = v instanceof FullRoot ? ((FullRoot) v).x0 : e.getRawX(); moved = true; }
                     float dx = e.getRawX() - downX;
                     if (full) { if (dx > 0) v.setTranslationX(dx); }
-                    else v.setTranslationX(dx);
+                    else { v.setTranslationX(dx); v.setAlpha(Math.max(0.3f, 1 - Math.abs(dx) / 400f)); }
                     if (Math.abs(dx) > 20) moved = true;
                     return true;
                 case MotionEvent.ACTION_UP:
-                    float d = e.getRawX() - downX;
+                case MotionEvent.ACTION_CANCEL:
+                    float d = Float.isNaN(downX) ? 0 : e.getRawX() - downX;
+                    downX = Float.NaN;
                     if (full && d > 120) { ui.closeFull(); return true; }
-                    if (!full && Math.abs(d) > 120) { ui.dismissMini(); return true; }
-                    v.animate().translationX(0).setDuration(120).start();
-                    if (!moved && !full) ui.openFull();
+                    if (!full && Math.abs(d) > 120) {
+                        v.animate().translationX(Math.signum(d) * 600).alpha(0).setDuration(150)
+                                .withEndAction(ui::dismissMini).start();
+                        return true;
+                    }
+                    v.animate().translationX(0).alpha(1).setDuration(140).start();
+                    if (!moved && !full && e.getActionMasked() == MotionEvent.ACTION_UP) { Sound.tick(ui.svc); ui.openFull(); }
                     return true;
                 default:
                     return false;
             }
+        }
+    }
+
+    /** Full player root: any touch keeps it open; a clear drag to the right, even from a button, closes it. */
+    static final class FullRoot extends LinearLayout {
+        private final MediaUi ui;
+        private final int slop;
+        float x0, y0;
+        FullRoot(MediaUi ui) {
+            super(ui.svc);
+            this.ui = ui;
+            slop = android.view.ViewConfiguration.get(ui.svc).getScaledTouchSlop() * 2;
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) ui.touched();
+            return super.dispatchTouchEvent(e);
+        }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: x0 = e.getRawX(); y0 = e.getRawY(); return false;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = e.getRawX() - x0, dy = Math.abs(e.getRawY() - y0);
+                    // Not from the sliders: dragging those sideways is their job.
+                    return dx > slop * 2 && dx > dy * 2 && !sliderDragging();
+                default: return false;
+            }
+        }
+        private boolean sliderDragging() {
+            for (SeekBar s : new SeekBar[]{ui.seek, ui.volume}) if (s != null && s.isPressed()) return true;
+            return false;
         }
     }
 
@@ -452,7 +489,9 @@ final class MediaUi extends android.content.BroadcastReceiver implements MediaWa
     private static final class Seek implements SeekBar.OnSeekBarChangeListener {
         private final MediaUi ui;
         Seek(MediaUi ui) { this.ui = ui; }
-        @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) { }
+        @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+            if (fromUser) ui.fullPos.setText(time(p * 1000L));   // shows where you'll land while dragging
+        }
         @Override public void onStartTrackingTouch(SeekBar s) { ui.seeking = true; ui.touched(); }
         @Override public void onStopTrackingTouch(SeekBar s) { ui.seeking = false; ui.watcher.seekTo(s.getProgress() * 1000L); }
     }

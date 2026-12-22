@@ -1,203 +1,257 @@
 package org.kioskclock.nav;
 
-import android.accessibilityservice.AccessibilityService;
 import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
 import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowManager;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.function.IntConsumer;
 
 /**
- * Swipe-down quick panel (this firmware has no SystemUI quick settings).
- * Brightness/Auto, media volume, dock light (when docked), Wi-Fi, Bluetooth, Do Not Disturb,
- * Night Light, Screen off (long-press: restart). Privileged actions go to ClockBridge via
- * org.kioskclock.bridge.CONTROL (signature permission).
+ * Swipe-down quick panel (this firmware has no SystemUI quick settings):
+ *   brightness (+ Auto), speaker volume, dock light (only while docked) as pill sliders;
+ *   tiles Wi-Fi · Bluetooth · Night light · Screen off · Clock (the ROM's settings);
+ *   a "Microphone off" line while the mic switch mutes.
+ * Closes on a tap outside, a swipe up on it, or after 12 s untouched. No hidden long-press actions:
+ * restarting and Android Settings live in Clock settings → System, behind a confirmation.
+ * Privileged actions go to ClockBridge via org.kioskclock.bridge.CONTROL (signature permission).
  */
 final class QuickPanel {
     private static final int WIDTH = 760;
-    private static final long AUTO_HIDE_MS = 8000;
+    private static final long AUTO_HIDE_MS = 12_000;
     static final String CONTROL = "org.kioskclock.bridge.CONTROL";
     static final String BRIDGE = "org.kioskclock.bridge";
 
     private final NavService svc;
-    private final ClockSettings settings;
-    private final WindowManager wm;
+    final ClockSettings settings;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hide = this::hide;
     private final LinearLayout root;
+    private final Overlay overlay;
     private SeekBar brightness, volume, light;
-    private Switch auto;
+    private TextView auto, status;
     private View lightRow;
-    private TextView wifi, bt, night;
-    private boolean shown;
-    private TextView status;
-    private Boolean micMuted;
+    private Tile wifi, bt, night, off, clock;
+    private Snackbar snackbar;
+    private float downY = Float.NaN;
 
     QuickPanel(NavService svc) {
         this.svc = svc;
         this.settings = new ClockSettings(svc);
-        this.wm = svc.getSystemService(WindowManager.class);
-        root = new LinearLayout(svc);
+        root = new PanelRoot(svc);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(28, 20, 28, 20);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF0202124);
-        bg.setCornerRadii(new float[]{0, 0, 0, 0, 28, 28, 28, 28});
-        root.setBackground(bg);
-        root.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { hide(); return true; }
-            restartTimer();
-            return false;
-        });
+        root.setPadding(24, 18, 24, 10);
+        root.setBackground(Ui.round(Ui.PANEL, 0, 0, 32, 32));
+        root.setOnTouchListener(this::onPanelTouch);
         build();
+        overlay = new Overlay(svc.getSystemService(android.view.WindowManager.class), root,
+                Ui.overlay(WIDTH, ViewGroup.LayoutParams.WRAP_CONTENT, Ui.NOT_FOCUSABLE | Ui.WATCH_OUTSIDE,
+                        Gravity.TOP | Gravity.CENTER_HORIZONTAL)).slide(0, -60).timing(220, 160);
+    }
+
+    /** Outside tap closes; a swipe up on the panel closes; any touch keeps it open. */
+    private boolean onPanelTouch(View v, MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_OUTSIDE: hide(); return true;
+            case MotionEvent.ACTION_DOWN: downY = e.getRawY(); restartTimer(); return true;
+            case MotionEvent.ACTION_MOVE:
+                if (Float.isNaN(downY)) downY = ((PanelRoot) root).startY();
+                float dy = e.getRawY() - downY;
+                if (dy < 0) root.setTranslationY(dy);
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                boolean close = !Float.isNaN(downY) && e.getRawY() - downY < -50;
+                downY = Float.NaN;
+                if (close) hide();
+                else root.animate().translationY(0).setDuration(150).start();
+                return true;
+            default: return false;
+        }
     }
 
     private void build() {
+        // Brightness + Auto
         LinearLayout r1 = row();
-        r1.addView(icon("☀"));
-        brightness = slider(BrightnessActivity.MAX - BrightnessActivity.MIN,
-                p -> { if (!isAuto()) putBrightness(p); }, p -> { if (isAuto()) putBrightness(p); });
-        r1.addView(brightness, weight());
-        auto = new Switch(svc);
-        auto.setText("Auto");
-        auto.setTextColor(Color.WHITE);
-        auto.setOnCheckedChangeListener((v, on) -> {
+        brightness = Slider.create(svc, Icon.SUN, BrightnessActivity.MAX - BrightnessActivity.MIN);
+        brightness.setContentDescription("Brightness");
+        brightness.setOnSeekBarChangeListener(new Seek(this, p -> { if (!isAuto()) putBrightness(p); },
+                p -> { if (isAuto()) putBrightness(p); }));
+        r1.addView(brightness, grow());
+        auto = Ui.text(svc, "Auto", 16, Ui.TEXT);
+        auto.setGravity(Gravity.CENTER);
+        auto.setContentDescription("Automatic brightness");
+        auto.setOnClickListener(v -> {
+            boolean on = !isAuto();
             Settings.System.putInt(svc.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
                     on ? Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC : Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+            Sound.toggle(svc, on);
+            refresh();
             restartTimer();
         });
-        r1.addView(auto);
+        Ui.give(auto);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(104, Slider.HEIGHT);
+        ap.setMargins(12, 0, 0, 0);
+        r1.addView(auto, ap);
         root.addView(r1);
 
+        // Speaker volume: the same beep as the volume buttons when you let go
         LinearLayout r2 = row();
-        r2.addView(icon("🔊"));
         AudioManager am = svc.getSystemService(AudioManager.class);
-        volume = slider(am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-                p -> am.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0), p -> { });
-        r2.addView(volume, weight());
+        volume = Slider.create(svc, Icon.VOLUME, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        volume.setContentDescription("Volume");
+        volume.setOnSeekBarChangeListener(new Seek(this, p -> {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0);
+            Slider.icon(volume, p == 0 ? Icon.VOLUME_OFF : Icon.VOLUME);
+        }, p -> beep()));
+        r2.addView(volume, grow());
         root.addView(r2);
 
+        // Dock light (only while the clock sits on its dock)
         LinearLayout r3 = row();
-        r3.addView(icon("💡"));
-        light = slider(10, p -> { }, p -> control(new Intent(CONTROL).putExtra("cmd", "light").putExtra("level", p)));
-        r3.addView(light, weight());
+        light = Slider.create(svc, Icon.LIGHT, 10);
+        light.setContentDescription("Dock light");
+        light.setOnSeekBarChangeListener(new Seek(this, p -> { },
+                p -> control(new Intent(CONTROL).putExtra("cmd", "light").putExtra("level", p))));
+        r3.addView(light, grow());
         lightRow = r3;
         lightRow.setVisibility(View.GONE);
         root.addView(r3);
 
-        // Tiles: tap = main action, long-press = the matching settings page (as on stock Android).
-        LinearLayout r4 = row();
-        wifi = tile(v -> openSettings(Settings.ACTION_WIFI_SETTINGS), Settings.ACTION_WIFI_SETTINGS);
-        // Tap: make the clock visible to phones (Bluetooth speaker); hold: Bluetooth settings (also to turn it off).
-        bt = tile(v -> pairMode(), Settings.ACTION_BLUETOOTH_SETTINGS);
-        night = tile(v -> {
-            control(new Intent(CONTROL).putExtra("cmd", "night").putExtra("on", !isNight()));
-            handler.postDelayed(this::refresh, 400);
-        }, Settings.ACTION_DISPLAY_SETTINGS);
-        TextView off = tile(v -> { hide(); svc.blackout(); }, null);
-        off.setOnLongClickListener(v -> { hide(); control(new Intent(CONTROL).putExtra("cmd", "reboot")); return true; });
-        setTile(off, "\uD83C\uDF19", "Screen off", "Hold: restart", false);
-        // Tap = the ROM's own settings; hold = Android Settings (the nav bar has only Back / Home).
-        TextView clock = tile(v -> { hide(); settings.show(); }, Settings.ACTION_SETTINGS);
-        setTile(clock, "\u2699", "Settings", "Hold: Android", false);
-        for (TextView t : new TextView[]{wifi, bt, night, off, clock}) r4.addView(t, weight());
+        // Tiles
+        LinearLayout r4 = new LinearLayout(svc);
+        r4.setPadding(0, 6, 0, 0);
+        wifi = new Tile(this, "Wi-Fi", v -> openSettings(Settings.ACTION_WIFI_SETTINGS));
+        bt = new Tile(this, "Bluetooth", v -> pairMode());
+        night = new Tile(this, "Night light", v -> {
+            boolean on = !isNight();
+            if (!control(new Intent(CONTROL).putExtra("cmd", "night").putExtra("on", on))) return;
+            Sound.toggle(svc, on);
+            night.paint(Icon.MOON, on ? "On" : "Off", on);   // shown at once, confirmed by the refresh
+            handler.postDelayed(this::refresh, 500);
+        });
+        off = new Tile(this, "Screen off", v -> { hide(); svc.blackout(); });
+        clock = new Tile(this, "Clock", v -> { hide(); settings.show(); });
+        for (Tile t : new Tile[]{wifi, bt, night, off, clock}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 124, 1f);
+            lp.setMargins(5, 0, 5, 0);
+            r4.addView(t.view, lp);
+        }
         root.addView(r4);
 
-        status = new TextView(svc);
-        status.setTextColor(0xFFBDC1C6);
-        status.setTextSize(13);
-        status.setPadding(8, 10, 8, 0);
+        status = Ui.text(svc, "  Microphone off", 14, Ui.DANGER);
+        status.setCompoundDrawablesRelativeWithIntrinsicBounds(new Icon(Icon.MIC_OFF, Ui.DANGER, 22), null, null, null);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setPadding(10, 12, 10, 2);
         status.setVisibility(View.GONE);
         root.addView(status);
+
+        // Handle: says "this pulls back up"
+        View handle = new View(svc);
+        handle.setBackground(Ui.round(Ui.SURFACE_HI, 4));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(56, 6);
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.setMargins(0, 12, 0, 0);
+        root.addView(handle, hp);
     }
 
     // ---- show / hide --------------------------------------------------------------------------
 
-    boolean isShown() { return shown; }
+    boolean isShown() { return overlay.isShown(); }
 
     void show() {
         refresh();
-        control(new Intent(CONTROL).putExtra("cmd", "query"));
-        if (!shown) {
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(WIDTH,
-                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            wm.addView(root, lp);
-            shown = true;
-        }
+        svc.sendBroadcast(new Intent(CONTROL).putExtra("cmd", "query").setPackage(BRIDGE), "org.kioskclock.permission.CONTROL");   // silent: no ClockBridge just means no dock state
+        root.setTranslationY(0);
+        overlay.show();
         restartTimer();
     }
 
     void hide() {
         handler.removeCallbacks(hide);
-        if (shown) { wm.removeView(root); shown = false; }
+        overlay.hide();
     }
 
-    private void restartTimer() {
+    /** Gone at once (screen off, alarm, service ending). */
+    void dismiss() {
+        handler.removeCallbacks(hide);
+        overlay.remove();
+    }
+
+    void restartTimer() {
         handler.removeCallbacks(hide);
         handler.postDelayed(hide, AUTO_HIDE_MS);
     }
 
-    /** Hardware mic switch, from ClockBridge's org.kioskclock.bridge.MIC broadcast (null = unknown). */
+    /** Hardware mic switch (null = unknown): a line in the panel while it mutes. */
     void onMic(Boolean muted) {
-        micMuted = muted;
-        if (muted == null) { status.setVisibility(View.GONE); return; }
-        status.setText(muted ? "\uD83C\uDF99  Microphone muted (switch on the bottom)" : "\uD83C\uDF99  Microphone on");
-        status.setVisibility(View.VISIBLE);
+        status.setVisibility(Boolean.TRUE.equals(muted) ? View.VISIBLE : View.GONE);
     }
 
-    /** Called with ClockBridge's org.kioskclock.bridge.DOCK_STATE broadcast. */
+    /** ClockBridge's org.kioskclock.bridge.DOCK_STATE broadcast. */
     void onDockState(boolean valid, int level) {
         lightRow.setVisibility(valid ? View.VISIBLE : View.GONE);
-        if (valid) light.setProgress(level);
+        if (valid && !light.isPressed()) light.setProgress(level);
     }
 
     // ---- state --------------------------------------------------------------------------------
 
-    private void refresh() {
-        brightness.setProgress(Math.max(0, Settings.System.getInt(svc.getContentResolver(),
+    void refresh() {
+        if (!brightness.isPressed()) brightness.setProgress(Math.max(0, Settings.System.getInt(svc.getContentResolver(),
                 Settings.System.SCREEN_BRIGHTNESS, 102) - BrightnessActivity.MIN));
-        auto.setChecked(isAuto());
-        volume.setProgress(svc.getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC));
+        boolean a = isAuto();
+        auto.setTextColor(a ? Ui.ON_ACCENT : Ui.TEXT);
+        auto.setBackground(Ui.ripple(Ui.round(a ? Ui.ACCENT : Ui.SURFACE, Slider.HEIGHT / 2f), Slider.HEIGHT / 2f));
+        Slider.dim(brightness, a);
+        AudioManager am = svc.getSystemService(AudioManager.class);
+        int vol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        if (!volume.isPressed()) volume.setProgress(vol);
+        Slider.icon(volume, vol == 0 || am.isStreamMute(AudioManager.STREAM_MUSIC) ? Icon.VOLUME_OFF : Icon.VOLUME);
+
         ConnectivityManager cm = svc.getSystemService(ConnectivityManager.class);
         NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
         boolean wifiUp = nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-        setTile(wifi, "\uD83D\uDCF6", "Wi-Fi", wifiUp ? "Connected" : "Not connected", wifiUp);
-        BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+        boolean wifiOn = true;
+        try { wifiOn = svc.getApplicationContext().getSystemService(android.net.wifi.WifiManager.class).isWifiEnabled(); }
+        catch (RuntimeException ignored) { }
+        wifi.paint(wifiUp ? Icon.WIFI : Icon.WIFI_OFF, wifiUp ? "Connected" : wifiOn ? "Not connected" : "Off", wifiUp);
+
+        BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
         String btState = "Unavailable";
         boolean btOn = false;
-        if (a != null) {
-            int st = a.getState();
+        if (ad != null) try {
+            int st = ad.getState();
             btOn = st == BluetoothAdapter.STATE_ON;
-            boolean connected = btOn && (a.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED
-                    || a.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED);
-            boolean visible = btOn && a.getScanMode() == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE;
-            btState = st == BluetoothAdapter.STATE_TURNING_ON ? "Turning on\u2026"
-                    : st == BluetoothAdapter.STATE_TURNING_OFF ? "Turning off\u2026"
-                    : connected ? "Connected" : visible ? "Visible to phones" : btOn ? "Tap to pair" : "Off";
+            boolean connected = btOn && (ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED
+                    || ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
+                    || ad.getProfileConnectionState(11 /* A2DP_SINK */) == BluetoothAdapter.STATE_CONNECTED);
+            boolean visible = btOn && ad.getScanMode() == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE;
+            btState = st == BluetoothAdapter.STATE_TURNING_ON ? "Turning on…"
+                    : st == BluetoothAdapter.STATE_TURNING_OFF ? "Turning off…"
+                    : connected ? "Connected" : visible ? "Pairing…" : btOn ? "Tap to pair" : "Off";
+        } catch (RuntimeException e) {
+            btState = "Unavailable";
         }
-        setTile(bt, "\u16D2", "Bluetooth", btState, btOn);
+        bt.paint(Icon.BLUETOOTH, btState, btOn);
         boolean nightOn = isNight();
-        setTile(night, "\uD83C\uDF05", "Night light", nightOn ? "On" : "Off", nightOn);
+        night.paint(Icon.MOON, nightOn ? "On" : "Off", nightOn);
+        off.paint(Icon.POWER, "Tap to wake", false);
+        clock.paint(Icon.GEAR, "Settings", false);
     }
 
     private boolean isAuto() {
@@ -211,16 +265,29 @@ final class QuickPanel {
         Settings.System.putInt(svc.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, p + BrightnessActivity.MIN);
     }
 
+    /** Android's own volume beep, at the new level (like the hardware buttons), unless music plays. */
+    private void beep() {
+        AudioManager am = svc.getSystemService(AudioManager.class);
+        if (am.isMusicActive() || am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) return;
+        try {
+            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 60);
+            handler.postDelayed(tg::release, 250);
+        } catch (RuntimeException ignored) { }
+    }
+
     private static final int VISIBLE_S = 120;
     private int pairTries;
 
     /** Bluetooth speaker: turn Bluetooth on if needed and become discoverable for 2 minutes. */
     private void pairMode() {
         BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
-        if (a == null) return;
+        if (a == null) { snack("This clock has no Bluetooth"); return; }
+        Sound.tick(svc);
         if (!a.isEnabled()) {
             a.enable();
             pairTries = 0;
+            bt.paint(Icon.BLUETOOTH, "Turning on…", true);
             handler.postDelayed(this::pairWhenOn, 500);
         } else {
             makeVisible(a);
@@ -233,6 +300,7 @@ final class QuickPanel {
         if (a == null) return;
         if (a.getState() == BluetoothAdapter.STATE_ON) { makeVisible(a); return; }
         if (++pairTries < 20) handler.postDelayed(this::pairWhenOn, 500);
+        else { snack("Bluetooth didn't turn on"); refresh(); }
     }
 
     private void makeVisible(BluetoothAdapter a) {
@@ -249,17 +317,48 @@ final class QuickPanel {
                     .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, VISIBLE_S).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return;
         }
-        if (snackbar == null) snackbar = new Snackbar(svc);
-        snackbar.show("Ready to pair: \"" + a.getName() + "\" (2 min)");
+        snack("On your phone, pick \"" + a.getName() + "\" (2 min)");
         handler.postDelayed(this::refresh, 300);
         handler.postDelayed(this::refresh, VISIBLE_S * 1000L + 500);
     }
 
-    private Snackbar snackbar;
+    private void snack(String s) {
+        if (snackbar == null) snackbar = new Snackbar(svc);
+        snackbar.show(s);
+    }
 
-    private void control(Intent i) {
-        svc.sendBroadcast(i.setPackage(BRIDGE), "org.kioskclock.permission.CONTROL");
+    /** Sends a command to ClockBridge; false (with a message) when it isn't installed. */
+    private boolean control(Intent i) {
         restartTimer();
+        if (!Ui.installed(svc, BRIDGE)) { snack(Ui.NO_BRIDGE); return false; }
+        svc.sendBroadcast(i.setPackage(BRIDGE), "org.kioskclock.permission.CONTROL");
+        return true;
+    }
+
+    /** Takes over a clear upward drag that starts on a tile or slider, so swipe-up-to-close works anywhere. */
+    static final class PanelRoot extends LinearLayout {
+        private final int slop;
+        private float x0, y0;
+        PanelRoot(Context c) { super(c); slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop() * 2; }
+        float startY() { return y0; }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: x0 = e.getRawX(); y0 = e.getRawY(); return false;
+                case MotionEvent.ACTION_MOVE:
+                    float dy = e.getRawY() - y0, dx = Math.abs(e.getRawX() - x0);
+                    return dy < -slop && -dy > dx * 1.5f;
+                default: return false;
+            }
+        }
+    }
+
+    private void openSettings(String action) {
+        hide();
+        try {
+            svc.startActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            snack("Android Settings isn't available");
+        }
     }
 
     // ---- small view helpers -------------------------------------------------------------------
@@ -268,65 +367,69 @@ final class QuickPanel {
         LinearLayout l = new LinearLayout(svc);
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setPadding(0, 8, 0, 8);
+        l.setPadding(0, 6, 0, 6);
         return l;
     }
 
-    private static LinearLayout.LayoutParams weight() {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        p.setMargins(6, 0, 6, 0);
-        return p;
+    private static LinearLayout.LayoutParams grow() {
+        return new LinearLayout.LayoutParams(0, Slider.HEIGHT, 1f);
     }
 
-    private TextView icon(String s) {
-        TextView t = new TextView(svc);
-        t.setText(s);
-        t.setTextSize(22);
-        t.setTextColor(Color.WHITE);
-        t.setMinWidth(56);
-        return t;
-    }
+    /** Android-style tile: icon, name and state; filled while on. Colour changes fade. */
+    private static final class Tile {
+        final LinearLayout view;
+        private final android.widget.ImageView icon;
+        private final TextView state;
+        private final TextView name;
+        private Boolean on;
+        private int kind;
 
-    private SeekBar slider(int max, IntConsumer onChange, IntConsumer onRelease) {
-        SeekBar s = new SeekBar(svc);
-        s.setMax(max);
-        // Taller touch target (the default ~32 px row is hard to hit on this 240 dpi panel).
-        s.setMinimumHeight(64);
-        s.setPadding(28, 22, 28, 22);
-        s.setScaleY(1.3f);
-        s.setOnSeekBarChangeListener(new Seek(this, onChange, onRelease));
-        return s;
-    }
+        Tile(QuickPanel panel, String label, View.OnClickListener click) {
+            NavService c = panel.svc;
+            view = new LinearLayout(c);
+            view.setOrientation(LinearLayout.VERTICAL);
+            view.setGravity(Gravity.CENTER);
+            view.setPadding(6, 8, 6, 8);
+            icon = new android.widget.ImageView(c);
+            view.addView(icon, new LinearLayout.LayoutParams(34, 34));
+            name = Ui.text(c, label, 15, Ui.TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setPadding(0, 4, 0, 0);
+            name.setGravity(Gravity.CENTER);
+            view.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            state = Ui.text(c, "", 12, Ui.TEXT_DIM);
+            state.setSingleLine(true);
+            state.setEllipsize(TextUtils.TruncateAt.END);
+            state.setGravity(Gravity.CENTER);
+            view.addView(state, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            view.setContentDescription(label);
+            view.setOnClickListener(v -> { click.onClick(v); panel.restartTimer(); });
+            Ui.give(view);
+        }
 
-    private void openSettings(String action) {
-        hide();
-        svc.startActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
-    private TextView tile(View.OnClickListener click, String longPressSettings) {
-        TextView t = new TextView(svc);
-        t.setTextSize(14);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(8, 16, 8, 16);
-        t.setOnClickListener(v -> { click.onClick(v); restartTimer(); });
-        if (longPressSettings != null) t.setOnLongClickListener(v -> { openSettings(longPressSettings); return true; });
-        return t;
-    }
-
-    /** Android-style tile: icon + name on the first line, current state below; filled when on. */
-    private static void setTile(TextView t, String icon, String label, String state, boolean on) {
-        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
-        b.append(icon).append("  ").append(label).append("\n");
-        int start = b.length();
-        b.append(state);
-        b.setSpan(new android.text.style.RelativeSizeSpan(0.85f), start, b.length(), 0);
-        b.setSpan(new android.text.style.ForegroundColorSpan(on ? 0xFF3C4043 : 0xFFBDC1C6), start, b.length(), 0);
-        t.setText(b);
-        GradientDrawable d = new GradientDrawable();
-        d.setCornerRadius(24);
-        d.setColor(on ? 0xFF8AB4F8 : 0xFF3C4043);
-        t.setBackground(d);
-        t.setTextColor(on ? 0xFF202124 : Color.WHITE);
+        void paint(int iconKind, String stateText, boolean isOn) {
+            state.setText(stateText);
+            view.setContentDescription(name.getText() + ", " + stateText);
+            if (on != null && on == isOn && kind == iconKind) return;
+            int fg = isOn ? Ui.ON_ACCENT : Ui.TEXT;
+            icon.setImageDrawable(new Icon(iconKind, fg, 34));
+            name.setTextColor(fg);
+            state.setTextColor(isOn ? 0xFF3C4043 : Ui.TEXT_DIM);
+            int from = on == null ? (isOn ? Ui.ACCENT : Ui.SURFACE) : (on ? Ui.ACCENT : Ui.SURFACE);
+            int to = isOn ? Ui.ACCENT : Ui.SURFACE;
+            android.graphics.drawable.GradientDrawable bg = Ui.round(from, 26);
+            view.setBackground(Ui.ripple(bg, 26));
+            if (from != to) {
+                android.animation.ValueAnimator va = android.animation.ValueAnimator.ofArgb(from, to);
+                va.setDuration(200);
+                va.addUpdateListener(an -> bg.setColor((int) an.getAnimatedValue()));
+                va.start();
+            }
+            on = isOn;
+            kind = iconKind;
+        }
     }
 
     /** Static nested on purpose (d8 34.0.0 + javac 21 inner-class issue, see build_apps.sh). */

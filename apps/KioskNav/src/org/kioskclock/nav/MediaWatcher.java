@@ -79,10 +79,27 @@ final class MediaWatcher {
         listener.onMedia(this);
     }
 
-    boolean has() { return current != null && now() != null; }
+    boolean has() { return now() != null; }
+
+    private Now demo;
+
+    /** Fixed "now playing" for tests and screenshots (adb hook); playPause flips it. */
+    void demo(boolean on) {
+        if (!on) { demo = null; return; }
+        demo = new Now();
+        demo.title = "Clair de Lune";
+        demo.artist = "Claude Debussy";
+        demo.source = "Bluetooth";
+        demo.playing = true;
+        demo.canPrev = demo.canNext = demo.canSeek = true;
+        demo.duration = 300_000;
+        demo.position = 92_000;
+        demo.positionAt = android.os.SystemClock.elapsedRealtime();
+    }
 
     /** What's playing, or null when nothing sensible is (no title). */
     Now now() {
+        if (demo != null) return demo;
         MediaController c = current;
         if (c == null) return null;
         MediaMetadata m = c.getMetadata();
@@ -119,7 +136,7 @@ final class MediaWatcher {
     }
 
     /** The app behind the current session (null when none). */
-    String pkg() { return current == null ? null : current.getPackageName(); }
+    String pkg() { return demo != null ? "demo" : current == null ? null : current.getPackageName(); }
 
     String key() {
         Now n = now();
@@ -127,6 +144,13 @@ final class MediaWatcher {
     }
 
     void playPause() {
+        if (demo != null) {
+            demo.position = position(demo);
+            demo.positionAt = android.os.SystemClock.elapsedRealtime();
+            demo.playing = !demo.playing;
+            listener.onMedia(this);
+            return;
+        }
         Now n = now();
         if (current == null || n == null) return;
         if (n.playing) current.getTransportControls().pause(); else current.getTransportControls().play();

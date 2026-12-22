@@ -9,7 +9,7 @@ The repo contains a Home Assistant custom integration, `kioskclock` ([custom_com
    Without HACS: copy `custom_components/kioskclock` into your HA `config/custom_components/` folder and restart.
 2. **Add the clock.** HA finds it via mDNS (`_kioskclock._tcp`, ROM with ClockBridge 0.9.0 or newer) and offers it under *Settings → Devices & services → Discovered*. Click *Add*. Not discovered (other VLAN, older ROM)? *Add integration → Kiosk Clock* and enter the clock's IP address (shown on the clock under quick panel → **Clock**).
 3. **Pair.** Choose *Pair on the clock*: the clock shows *"Home Assistant wants to connect"* with a 4-digit code (HA shows the same code); tap **Allow** on the clock. Nothing to type (ClockBridge 0.9.3+).
-   Or choose *Enter the API token*: on the clock, quick panel → **Clock** → **Show token** (the spaces don't matter). On older ROMs the token is only in the log (`adb logcat -d | grep "API token"`) or set your own (see *Token* below).
+   Or choose *Enter the API token*: on the clock, quick panel → **Clock** → *API token* (the spaces don't matter). On older ROMs the token is only in the log (`adb logcat -d | grep "API token"`) or set your own (see *Token* below).
 
 The integration then registers its own webhook on the clock (no `set_webhook` needed; ClockBridge 0.9.0+), polls every 15 s, and refreshes instantly when the clock reports a change.
 
@@ -24,7 +24,7 @@ The integration then registers its own webhook on the clock (no `set_webhook` ne
 | `select.…_mute_indicator`, `…_colour`, `…_size` | mute indicator style |
 | `select.…_hold_volume_up`, `…_hold_volume_down`, `…_tap_on_top`, `…_double_tap_on_top`, `…_tap_while_ringing`, `…_double_tap_while_ringing`, `…_double_tap_speed` | what each gesture does (see *Gestures*) |
 | `switch.…_automatic_app_updates`, `…_mic_anchor` (hidden by default) | install newer ROM apps from GitHub; ClockCore's mic anchor (1.0.0+) |
-| `select.…_media_controls` | the on-clock media controls: *Automatic* (mini player), *Only with ♫*, *Off* |
+| `select.…_media_controls` | the clock's pop-up player: *Automatic*, *From the bar* (♫), *Off* |
 | `sensor.…_kiosk_satellite_version`, `…_webview_version`, `…_kiosk_update_status` | diagnostics |
 | `update.…_kiosk_clock_apps` | the ROM's apps vs this repo's latest release, with release notes; *Install* makes the clock update now (ClockBridge 1.0.0+) |
 | `event.…_tap`, `…_button_hold`, `…_mic_switch` | taps (single/double), Vol± holds (attribute `action`), mic switch |
@@ -62,7 +62,7 @@ Fades light in over the minutes before the next Kiosk Satellite alarm (ClockBrid
 If the token changes, HA asks for the new one (*Reconfigure* / repair notice). Removing the integration clears the webhook on the clock.
 
 ## Token
-ClockBridge generates a token on first start (`Show token` on the clock, or logged as `generated API token …`). To set your own (≥ 32 characters):
+ClockBridge generates a token on first start (*API token* on the clock, or logged as `generated API token …`). To set your own (≥ 32 characters):
 ```bash
 adb shell am broadcast -a org.kioskclock.bridge.COMMAND -n org.kioskclock.bridge/.CommandReceiver --es cmd set_token --es token YOUR_LONG_RANDOM_TOKEN
 ```

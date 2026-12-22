@@ -60,7 +60,13 @@ doctor() {
   [ -x "$dbg" ] || miss+=("e2fsprogs (debugfs, resize2fs)  →  macOS: brew install e2fsprogs   Debian/Ubuntu: apt install e2fsprogs")
   [ -n "$MTK" ] || miss+=("mtkclient  →  https://github.com/bkerler/mtkclient ('mtk' on PATH, or set MTK=/path/to/mtk)")
   command -v adb >/dev/null || say "  (optional) adb not found — only needed for --webview-from-device and checking the clock afterwards"
-  case "$(uname -s)" in Darwin|Linux) ;; *) die "Only macOS and Linux are supported (on Windows, mtkclient needs a special USB driver and the clock re-connects during BROM entry, which WSL's USB pass-through handles poorly).";; esac
+  case "$(uname -s)" in
+    Darwin) ;;
+    Linux) is_wsl && say "  ${RED}Windows (WSL 2): untested.${R} Building works as on Linux. For backup/flash the clock's USB must be passed
+  to WSL with usbipd-win and --auto-attach (the clock reconnects while entering download mode): docs/WINDOWS.md" ;;
+    MINGW*|MSYS*|CYGWIN*) die "On Windows, run this inside WSL 2 (Ubuntu), not Git Bash or Cygwin: see docs/WINDOWS.md." ;;
+    *) die "Only macOS, Linux and Windows through WSL 2 are supported." ;;
+  esac
   if [ ! -f tools/avb/avbtool.py ] || [ "$(shasum -a 256 tools/avb/avbtool.py | cut -d' ' -f1)" != "$AVBTOOL_SHA" ]; then
     say "  fetching avbtool from AOSP …"; mkdir -p tools/avb
     python3 -I -c "import base64,sys,urllib.request;open(sys.argv[2],'wb').write(base64.b64decode(urllib.request.urlopen(sys.argv[1],timeout=60).read()))" \
@@ -72,6 +78,8 @@ doctor() {
   if [ ${#miss[@]} -gt 0 ]; then say "Missing:"; printf '  - %s\n' "${miss[@]}"; die "Run ./clockrom.sh doctor --install (asks before installing), or install the above yourself."; fi
   say "${GRN}All tools present.${R}"
 }
+
+is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
 need_root_for_mtk() {  # mtkclient needs raw USB access (sudo on macOS; udev rules or sudo on Linux)
   [ "$(id -u)" = 0 ] && return

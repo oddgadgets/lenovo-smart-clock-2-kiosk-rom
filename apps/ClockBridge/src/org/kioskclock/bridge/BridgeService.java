@@ -90,6 +90,7 @@ public class BridgeService extends Service {
                 .build();
         startForeground(1, n);
         running = true;
+        extras.clearStale();   // a new process: no install thread survives from before
 
         Provisioner.init(this);
         Provisioner.runOnce(this);

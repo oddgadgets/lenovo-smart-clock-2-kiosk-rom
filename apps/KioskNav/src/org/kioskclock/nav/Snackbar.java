@@ -1,56 +1,51 @@
 package org.kioskclock.nav;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
-import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.TextView;
 
-/** Short confirmation at the top of the screen (same look as the mic switch message). */
+/** Short confirmation at the top of the screen: drops in, fades out. Optional icon. */
 final class Snackbar {
-    private static final long SHOW_MS = 2500;
+    private static final long SHOW_MS = 2800;
     private final Context ctx;
     private final WindowManager wm;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hide = this::hide;
-    private View shown;
+    private Overlay shown;
 
     Snackbar(Context ctx) {
         this.ctx = ctx;
         this.wm = ctx.getSystemService(WindowManager.class);
     }
 
-    void show(String text) {
-        hide();
-        TextView t = new TextView(ctx);
-        t.setText(text);
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(18);
-        t.setPadding(32, 14, 32, 14);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF0303134);
-        bg.setCornerRadius(100);
-        t.setBackground(bg);
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+    void show(String text) { show(0, text); }
+
+    void show(int iconKind, String text) {
+        if (shown != null) shown.remove();
+        TextView t = Ui.text(ctx, text, 17, Ui.TEXT);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(iconKind == 0 ? 30 : 22, 14, 30, 14);
+        t.setMaxWidth(720);
+        if (iconKind != 0) {
+            t.setCompoundDrawablesRelativeWithIntrinsicBounds(new Icon(iconKind, Ui.TEXT, 26), null, null, null);
+            t.setCompoundDrawablePadding(12);
+        }
+        t.setBackground(Ui.round(0xF0303134, 100));
+        WindowManager.LayoutParams p = Ui.overlay(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Ui.NOT_FOCUSABLE | Ui.NOT_TOUCHABLE, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         p.y = 20;
-        shown = t;
-        wm.addView(t, p);
+        shown = new Overlay(wm, t, p).slide(0, -24).timing(180, 220);
+        shown.show();
+        handler.removeCallbacks(hide);
         handler.postDelayed(hide, SHOW_MS);
     }
 
     void hide() {
         handler.removeCallbacks(hide);
-        if (shown != null) { wm.removeView(shown); shown = null; }
+        if (shown != null) shown.hide();
     }
 }

@@ -58,7 +58,7 @@ final class AlarmButtons extends BroadcastReceiver {
             boolean ok = target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             Log.i(TAG, "alarm " + cmd + ": pressed \"" + label(hit) + "\" -> " + ok);
             // Kiosk Satellite gives no visible sign of its own; confirm what the tap did.
-            if (ok) snackbar.show(cmd.equals("snooze") ? "Alarm snoozed" : "Stopped");
+            if (ok) snackbar.show(Icon.CHECK, cmd.equals("snooze") ? "Snoozed" : "Stopped");
             return ok;
         }
         Log.i(TAG, "alarm " + cmd + ": no alarm button on screen");

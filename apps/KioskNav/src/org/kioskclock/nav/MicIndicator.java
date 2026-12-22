@@ -154,7 +154,7 @@ final class MicIndicator {
 
     private void showBadge() {
         int s = size(36);
-        MicOffIcon badge = new MicOffIcon(ctx, s, color(), Color.WHITE, true);
+        MicOffIcon badge = new MicOffIcon(ctx, s, color(), on(color()), true);
         addPersistent(badge, lp(Gravity.TOP | Gravity.END, 12, 10));
     }
 
@@ -163,7 +163,7 @@ final class MicIndicator {
         pill.setGravity(Gravity.CENTER);
         pill.setPadding(12, 4, 12, 4);
         pill.setBackground(round(color(), 100));
-        pill.addView(new MicOffIcon(ctx, 26, 0x00000000, Color.WHITE, true));
+        pill.addView(new MicOffIcon(ctx, 26, 0x00000000, on(color()), true));
         addPersistent(pill, lp(Gravity.TOP | Gravity.END, 10, 8));
     }
 
@@ -174,6 +174,13 @@ final class MicIndicator {
         p.width = WindowManager.LayoutParams.MATCH_PARENT;
         p.height = 5;
         addPersistent(line, p);
+    }
+
+    /** Readable icon/text colour on this background: dark on white or amber, white on the rest. */
+    static int on(int bg) {
+        double a = Color.alpha(bg) / 255.0;
+        double l = (0.299 * Color.red(bg) + 0.587 * Color.green(bg) + 0.114 * Color.blue(bg)) / 255.0;
+        return a > 0.6 && l > 0.6 ? 0xFF202124 : Color.WHITE;
     }
 
     private void removePersistent() {
@@ -189,10 +196,11 @@ final class MicIndicator {
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(22, 10, 28, 10);
         box.setBackground(round(muted ? color() : 0xF0303134, 100));
-        box.addView(new MicOffIcon(ctx, 30, 0x00000000, Color.WHITE, muted));
+        int fg = muted ? on(color()) : Color.WHITE;
+        box.addView(new MicOffIcon(ctx, 30, 0x00000000, fg, muted));
         TextView t = new TextView(ctx);
         t.setText(muted ? "Microphone is off" : "Microphone is on");
-        t.setTextColor(Color.WHITE);
+        t.setTextColor(fg);
         t.setTextSize(16);
         t.setPadding(14, 0, 0, 0);
         box.addView(t);

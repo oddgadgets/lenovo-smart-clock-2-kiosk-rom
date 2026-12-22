@@ -1,4 +1,4 @@
-# TODO (updated 2026-11-27, v1.1.1)
+# TODO (updated 2026-12-22, v1.2.0)
 
 Release history: [CHANGELOG.md](../CHANGELOG.md).
 
@@ -7,17 +7,17 @@ Release history: [CHANGELOG.md](../CHANGELOG.md).
 - [ ] **Factory reset** from Settings: everything comes back without manual steps (home app, keyboard, nav bar, tour, ClockCore's mic permission, Bluetooth name). Check the leftover Device Owner (`com.google.assistant.core`, no longer in the image) doesn't get in the way.
 - [ ] Pairing a fresh HA through *Pair on the clock* (Allow), not the token.
 - [ ] Alarm with *Wake-up light: Both* (dock + a lamp picked under *Kiosk Clock → Configure*); double tap = stop; a 1-minute timer stopped by a tap; taps with nothing ringing don't snooze.
-- [ ] SmartTube: Clock settings → Extras → Install; open it; how usable touch is; *Remote control* → link from the YouTube app.
+- [ ] SmartTube: quick panel → Clock → Extras → Install; open it; how usable touch is; *Remote control* → link from the YouTube app.
 - [ ] Mini player / ♫ / full player on screen with Bluetooth audio; *Pop-up player: Off*.
+- [ ] 1.2.0 screens on the real clock (tested on an 800×480 emulator only): edge swipes, panel tiles, Clock settings rows, tour with QR, pairing prompt, touch sounds' loudness, the Bluetooth tile's pairing, an alarm closing open screens.
 - [ ] Long-run checks: Wi-Fi reconnect, 72 h stability, idle RAM/CPU; Kiosk Satellite updating itself when it releases.
 
 ## Next (1.2)
 - [ ] The clock as a Bluetooth → Music Assistant **line-in** (Sendspin `source@v1` role): capture the A2DP sink audio (privileged CAPTURE_AUDIO_OUTPUT / remote submix) and offer it as a Live Input, so a phone paired to the clock plays on every speaker. Needs the Sendspin source protocol and a latency test.
 - [ ] Dutch translation (HA integration: one file; the clock's own screens: move their texts to Android string resources first).
-- [ ] Onboarding: a QR code for the Kiosk Satellite Remote page.
 
 ## Backlog
-- [ ] Flashing without `sudo` (mtkclient + libusb permissions on macOS/Linux) and Windows support (needs a Windows machine to test).
+- [ ] Flashing without `sudo` (mtkclient + libusb permissions on macOS/Linux). Windows through WSL 2 is documented (docs/WINDOWS.md) but needs someone with a Windows PC to try it.
 - [ ] WebView: a stable official download source would allow auto-fetch (APKMirror blocks scripted downloads); keep the manual file option.
 - [ ] Remove the 5 disabled system apps that still show as *Disabled* in Android's Settings (needs modifying the system partition, which builds keep identical to stock).
 - [ ] Post the mic bug report to Kiosk Satellite (`docs/reports/kiosk-satellite-mic-ladder.md`); if they record at 48 kHz, ClockCore can go.

@@ -8,9 +8,8 @@ import android.content.Intent;
 public class MicReceiver extends BroadcastReceiver {
     static final String ACTION = "org.kioskclock.bridge.MIC";
     private final QuickPanel panel;
-    private final MicIndicator indicator;
 
-    MicReceiver(QuickPanel panel, MicIndicator indicator) { this.panel = panel; this.indicator = indicator; }
+    MicReceiver(QuickPanel panel) { this.panel = panel; }
 
     @Override
     public void onReceive(Context context, Intent intent) {
