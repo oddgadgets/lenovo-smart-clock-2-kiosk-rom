@@ -11,6 +11,8 @@ The clock's own screens, redone. Updates over Wi-Fi; nothing to flash.
 - **Pairing prompt:** a chime, the code in large digits, a countdown; nothing else on screen can be tapped by mistake.
 - **Alarms come first:** an alarm, timer, intercom or the voice assistant closes the quick panel, settings and tour, so Snooze/Stop is never covered. The mini player stays away from prompts and the tour.
 - **Fixes:** the SmartTube row in settings now shows *Installing…* and refreshes when done; the screen can't stay black after a crash or update during *Screen off*; Home Assistant's token instructions said "swipe up" (it's down from the top).
+- **Backup:** only a read that passes the check (every partition at its GPT size, the second read identical) becomes the backup; a broken one is kept as `….failed` with advice. The whole-chip read at the end (it crashed every time) is gone, and mtkclient's false "Failed to dump" errors are hidden on screen.
+- **More than one clock:** `clockrom.sh` tells clocks apart by their backup. A second clock gets its own rehearsal and the first-flash choice (before, a Mac that had flashed one clock treated every clock as an update); a build made from another clock's backup isn't flashed; the backup check only compares reads of the same clock.
 - **Windows:** `clockrom.sh` runs in WSL 2 (untested; see docs/WINDOWS.md) and says so instead of refusing.
 - Home Assistant: *Touch sounds* switch; media control options match the clock's wording.
 

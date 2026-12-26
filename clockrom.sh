@@ -80,6 +80,10 @@ doctor() {
 }
 
 is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
+# Each clock is known by its identity partition (proinfo holds the serial): a backup belongs to one clock,
+# and what was done to which clock (rehearsal passed, first flash done) is kept per clock in backups/clocks/.
+clock_id() { [ -f "$1/partitions/proinfo.bin" ] && shasum -a 256 "$1/partitions/proinfo.bin" | cut -c1-12 || true; }
+clock_mark() { echo "backups/clocks/$(clock_id "$BACKUP").$1"; }
 
 need_root_for_mtk() {  # mtkclient needs raw USB access (sudo on macOS; udev rules or sudo on Linux)
   [ "$(id -u)" = 0 ] && return
@@ -101,13 +105,25 @@ EOF
   confirm "Start the read-only backup?" backup
   mkdir -p backups
   run_mtk I_APPROVE_BROM_READ=yes scripts/backup/mtk_backup_readonly.sh backups
-  local dir; dir="$(cat backups/.last_backup_dir)"
-  [ "$(id -u)" = 0 ] || sudo chown -R "$(id -un)" backups
+  local dir; dir="$(cat backups/.last_read_dir)"
+  # The backup script hands its files back; ask for the password again only if something is still root's.
+  [ "$(id -u)" = 0 ] || [ -z "$(find "$dir" ! -user "$(id -un)" -print -quit 2>/dev/null)" ] || sudo chown -R "$(id -un)" "$dir"
   step "Verifying the backup"
-  local others; others=$(ls -d backups/*-1.2.2.627 2>/dev/null | grep -v "$dir" | tail -1 || true)
-  if [ -n "$others" ]; then python3 -I scripts/backup/verify_backup.py "$dir" --second "$ROOT/$others"
-  else python3 -I scripts/backup/verify_backup.py "$dir"
-       say "Tip: run ./clockrom.sh backup a second time; the check then compares both reads byte-for-byte."; fi
+  local id others="" o; id=$(clock_id "$dir")
+  for o in "$ROOT"/backups/*-1.2.2.627; do   # earlier complete backups of the same clock, never this one
+    [ -d "$o" ] && [ "$o" != "$dir" ] && [ -f "$o.MANIFEST.tsv" ] && [ -n "$id" ] && [ "$(clock_id "$o")" = "$id" ] && others="$o"
+  done
+  say "Clock ID: ${id:-unknown}"
+  local second=(); [ -n "$others" ] && second=(--second "$others")
+  if ! python3 -I scripts/backup/verify_backup.py "$dir" ${second[@]+"${second[@]}"}; then
+    mv "$dir" "$dir.failed"; [ -f "$dir.MANIFEST.tsv" ] && mv "$dir.MANIFEST.tsv" "$dir.failed.MANIFEST.tsv"
+    die "This backup is incomplete or unstable (see above), so it is NOT used. Nothing was written to the clock.
+Most often the pogo contact slipped during the read: unplug power and the pogo cable, wait 10 s, seat the cable firmly
+(straight into the Mac, no hub), keep the clock completely still for the whole read, and run ./clockrom.sh backup again.
+Kept for diagnosis: $dir.failed"
+  fi
+  [ -n "$others" ] || say "Tip: run ./clockrom.sh backup a second time; the check then compares both reads byte-for-byte."
+  echo "$dir" > backups/.last_backup_dir
   chmod -R a-w "$dir"
   say "${GRN}Backup: $dir${R} (made read-only). Copy it, plus its .MANIFEST.tsv, to a safe place."
 }
@@ -135,10 +151,15 @@ build() {
 flash() {
   . scripts/lib_backup.sh
   [ -f firmware/work/BUILD.txt ] || die "No build yet: ./clockrom.sh build"
-  local logs=backups/flash-logs
+  local logs=backups/flash-logs base
+  base=$(sed -n 's/^base backup: //p' firmware/work/BUILD.txt)
+  [ "$base" = "$BACKUP" ] || die "The last build was made from another backup ($base). Build for this clock first: ./clockrom.sh build"
+  [ -n "$(clock_id "$BACKUP")" ] || die "The backup $BACKUP has no proinfo, so it can't be matched to a clock. Make a new backup: ./clockrom.sh backup"
+  mkdir -p backups/clocks
+  say "Clock ID $(clock_id "$BACKUP") (backup $(basename "$BACKUP")). Another clock? Back it up first: ./clockrom.sh backup"
   step "1/2 Rehearsal"
-  if ls "$logs"/*-rehearsal/REHEARSAL_OK >/dev/null 2>&1; then
-    say "A restore rehearsal already passed on this computer — skipping."
+  if [ -f "$(clock_mark rehearsal-ok)" ]; then
+    say "The restore rehearsal already passed on this clock — skipping."
   else
     cat <<EOF
 Before writing anything big, we prove that writing and reading back works on your clock: the boot
@@ -147,11 +168,13 @@ Pogo USB connected, clock power unplugged; when asked, hold BOTH volume keys and
 EOF
     confirm "Run the rehearsal?" rehearsal
     run_mtk I_AM_AT_THE_CLOCK=yes scripts/flash/mtk_session.sh rehearsal
-    ls "$logs"/*-rehearsal/REHEARSAL_OK >/dev/null 2>&1 || die "Rehearsal did not pass. Don't flash; see docs/FLASHING.md."
+    local last; last=$(ls -td "$logs"/*-rehearsal 2>/dev/null | head -1)
+    [ -n "$last" ] && [ -f "$last/REHEARSAL_OK" ] || die "Rehearsal did not pass. Don't flash; see docs/FLASHING.md."
+    date > "$(clock_mark rehearsal-ok)"
   fi
   step "2/2 Flash"
   local mode
-  if ls "$logs"/*-flash/mtk_output.txt >/dev/null 2>&1; then mode=update; else mode=flash; fi
+  if [ -f "$(clock_mark flashed)" ]; then mode=update; else mode=flash; fi
   if [ "$mode" = flash ]; then
     cat <<EOF
 ${B}First flash.${R} This will:
@@ -159,7 +182,7 @@ ${B}First flash.${R} This will:
   - unlock the bootloader (an orange "unlocked" warning shows at every boot from now on)
   - write the new super (system/vendor/product) and your signed vbmeta_system
 Your stock firmware stays restorable with ./clockrom.sh restore.
-If this clock was flashed before from another computer, choose update instead: type 'update'.
+If this clock already runs the ROM (flashed from another computer, or before this check existed), type 'update'.
 EOF
     printf 'Type %sflash%s (first time) or %supdate%s (already flashed, keep data): ' "$B" "$R" "$B" "$R"; read -r mode
     [ "$mode" = flash ] || [ "$mode" = update ] || die "Stopped. Nothing was written."
@@ -169,13 +192,15 @@ EOF
   fi
   say "When asked: hold BOTH volume keys and plug power in."
   run_mtk I_AM_AT_THE_CLOCK=yes scripts/flash/mtk_session.sh "$mode" || die "Flash not done (see the message above). The clock still has its previous build."
+  date > "$(clock_mark flashed)"
   say "${GRN}Done.${R} First boot after a flash takes a few minutes (orange Lenovo logo). Then see docs/FLASHING.md → After flashing."
 }
 
 restore() {
   . scripts/lib_backup.sh
   cat <<EOF
-This writes your stock super, vbmeta and vbmeta_system from $BACKUP back to the clock.
+This writes your stock super, vbmeta and vbmeta_system from $BACKUP back to the clock
+(clock ID $(clock_id "$BACKUP"); for another clock run BACKUP=backups/<its backup> ./clockrom.sh restore).
 The bootloader stays unlocked (relock only after a full stock restore; see docs/FLASHING.md).
 EOF
   confirm "Restore stock firmware?" restore

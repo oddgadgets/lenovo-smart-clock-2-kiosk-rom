@@ -20,8 +20,14 @@ else
   python3 -I scripts/build/fetch_inputs.py ownapps
 fi
 python3 -I scripts/build/fetch_inputs.py check
-[ -x "$HOME/Library/Android/sdk/build-tools/34.0.0/aapt2" ] && { python3 -I scripts/build/check_privapp.py out/apps/ClockBridge.apk org.kioskclock.bridge rom/product/etc/permissions/privapp-permissions-kioskclock.xml && python3 -I scripts/build/check_privapp.py out/apps/ClockCore.apk org.kioskclock.core rom/product/etc/permissions/privapp-permissions-kioskclock.xml \
-  && python3 -I scripts/build/check_privapp.py out/apps/KioskNav.apk org.kioskclock.nav rom/product/etc/permissions/privapp-permissions-kioskclock.xml; } || true
+# A privileged permission missing from the allowlist stops system_server from booting: a failed check stops the build.
+if [ -x "$HOME/Library/Android/sdk/build-tools/34.0.0/aapt2" ]; then
+  for app in ClockBridge:org.kioskclock.bridge ClockCore:org.kioskclock.core KioskNav:org.kioskclock.nav; do
+    python3 -I scripts/build/check_privapp.py "out/apps/${app%%:*}.apk" "${app#*:}" rom/product/etc/permissions/privapp-permissions-kioskclock.xml
+  done
+else
+  echo "(aapt2 not found: privileged-permission check skipped; the release APKs were checked when they were built)"
+fi
 rm -f firmware/work/product.img firmware/work/super.img
 python3 -I scripts/build/build_product.py
 scripts/build/build_vbmeta.sh

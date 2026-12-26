@@ -24,7 +24,7 @@ Store under `backups/<YYYYMMDD>-<build>/` — **outside git**, never uploaded, r
 | A. Metadata | GPT (primary+backup), partition table text, eMMC CID/sizes, mtkclient log | `mtk printgpt`, `mtk r gpt` |
 | B. Hardware areas | `boot1` (preloader), `boot2`, **`rpmb`** (if mtkclient can read it on this DA) | `mtk rf --parttype boot1/boot2`, `mtk da rpmb r` |
 | C. Every named partition except userdata | proinfo, nvram, protect1/2, persist, seccfg, lk, lk2, boot, recovery, para, logo, dtbo, expdb, frp, tee1/2, kb, dkb, md_udc, metadata, nvdata, vbmeta, vbmeta_system, vbmeta_vendor, super, cache | `mtk rl <dir> --skip userdata` (one file per partition) |
-| D. Full user area | Single raw image of the whole user area (≈7.8 GB) incl. userdata | `mtk rf full_user.bin` — redundancy for C; userdata is FBE‑encrypted and only meaningful on this exact device with the same TEE/RPMB state |
+| D. Full user area | *Dropped from the script (Dec 2026).* A raw image of the whole user area (≈7.8 GB) incl. userdata | It crashed with mtkclient 1.6.3 on every run, adds your personal (encrypted) data, and C already covers every partition except userdata. Read it by hand only if you need it: `mtk rf full_user.bin` |
 | E. Logical images | `system.img`, `vendor.img`, `product.img` extracted from `super.bin` | `lpunpack` on the Mac (offline) — these become `firmware/original/` |
 | F. Android‑level | `adb` file pulls of `/system`, `/vendor`, `/product` (world‑readable parts), package list, settings, getprop | Already partly in `investigation/device/` |
 
@@ -40,7 +40,7 @@ For each file: SHA‑256, size in bytes, expected size from GPT, and the exact c
 ## 4. Restoration procedures (to be rehearsed, see TEST_PLAN)
 - **Partial (most likely):** BROM → `mtk w boot,vbmeta,vbmeta_system,vbmeta_vendor,super <files>` → `mtk reset`.
 - **Re‑lock to stock:** restore all of set C except identity partitions (they were never changed) + original `seccfg` → device returns to green/locked. Userdata must then be wiped (`md_udc`, `userdata`) because keys change on lock state change.
-- **Full:** `mtk wf full_user.bin` restores the whole user area (including identity partitions — only if they were damaged).
+- **Full:** only if you made a full image by hand (D): `mtk wf full_user.bin` restores the whole user area, identity partitions included.
 - **Preloader damage:** `mtk w preloader` via boot1 from set B. Only if needed.
 
 ## 6. Backup #1 — 2026-11-23 23:39 (done, verified)
@@ -69,3 +69,14 @@ Not yet done: restore rehearsal (Stage 1b), offline `lpunpack` of `super.bin`, s
 ## 7. Restore rehearsal (Stage 1b) — 2026-11-24 01:26, PASSED
 `sudo I_AM_AT_THE_CLOCK=yes scripts/flash/mtk_session.sh rehearsal`: wrote the backup's `logo.bin` to `logo` (sector 291328, 16384 sectors) and read it back in the same BROM session. Read-back (`backups/flash-logs/20261124-012622-rehearsal/logo.readback.bin`, 8,388,608 bytes) is byte-identical to the backup (`cmp`; SHA-256 `efca8863…b05f`). The write path (this Mac, pogo cable, mtkclient 1.6.3 with sudo) is proven.
 mtkclient prints "Failed to dump sector …" after a successful read to a file: in 1.6.3 `xflash_lib.readflash()` returns an empty bytearray when a filename is given, which the caller treats as failure. Cosmetic; always verify by hash.
+
+## Packed copies (another disk, a private repository)
+Keep a copy of every clock's backup off the computer. `scripts/backup/pack_backup.sh <backup-dir> <out-dir>` packs a **verified** backup (folder + manifest) into compressed 90 MB parts, small enough for a private GitHub repository, then unpacks it again and checks it byte for byte. By default it asks for a passphrase and encrypts the parts (AES-256), so the clock's serial, Wi-Fi MAC and calibration stay private even if the copy is ever exposed; keep that passphrase in a password manager. `--plain` skips the encryption, for a place only you can read.
+
+Restore a packed copy:
+```bash
+shasum -a 256 -c SHA256SUMS                    # every part intact?
+cat <backup>.tar.zst.enc.part-* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 | zstd -d | tar -xf -   # encrypted
+cat <backup>.tar.zst.part-* | zstd -d | tar -xf -                                                           # --plain
+```
+`openssl` asks for the passphrase. The result is the backup folder and its `.MANIFEST.tsv`, as they were; put them back under `backups/`.

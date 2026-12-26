@@ -13,6 +13,9 @@ BROM entry (same as the backup): pogo USB cable attached, power unplugged, hold 
 | `userdata`, `md_udc` (/metadata), `metadata` | **erased** — required: unlocking changes the keys that protect the encrypted data | yes (data loss) |
 | everything else (preloader, lk, boot, recovery, dtbo, vendor, vbmeta, nvram, nvdata, proinfo, persist, …) | untouched | no |
 
+## More than one clock
+`./clockrom.sh` keeps track per clock: each backup is matched to its clock by the identity partition (`proinfo`), and the rehearsal and first flash are recorded per clock in `backups/clocks/`. The newest backup is the current clock. For a new clock: `backup` → `build` → `flash` (it offers the first flash). To work on an earlier clock again, name its backup: `BACKUP=backups/<its backup> ./clockrom.sh build`, then the same `BACKUP=…` for `flash` or `restore`. `flash` refuses a build made from another clock's backup.
+
 ## Stage 1b — restore rehearsal (do first)
 ```bash
 sudo I_AM_AT_THE_CLOCK=yes scripts/flash/mtk_session.sh rehearsal
