@@ -38,16 +38,35 @@ vbmeta_system re-signed with your own AVB key (dm-verity stays on); bootloader u
 Why not root/Magisk: modules live in /data and vanish on a factory reset. Why not a GSI/LineageOS: Lenovo's dock service lives in the stock framework. See [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Quick start
-You need: a Smart Clock 2 on firmware **1.2.2.627**, a pogo‑pin USB connection ([upstream guide](https://github.com/ThomasPrior/LenovoSmartClock2); the wireless-charging dock's USB‑A port is power only, it can't flash), and a Mac or Linux PC (tested on macOS; Linux should work but is untested; Windows through WSL 2 is untested: [docs/WINDOWS.md](docs/WINDOWS.md)). `./clockrom.sh doctor --install` installs the rest — e2fsprogs, adb, libusb and [mtkclient](https://github.com/bkerler/mtkclient) — asking before each step (mtkclient 1.6.3 was used on a real clock; the installer fetches the current release).
+**You need:** a Smart Clock 2 on stock firmware **1.2.2.627**, a pogo‑pin USB cable ([upstream guide](https://github.com/ThomasPrior/LenovoSmartClock2); the wireless-charging dock can't flash), a Mac (Linux should work, untested; Windows only through WSL 2, untested: [docs/WINDOWS.md](docs/WINDOWS.md)), isopropyl alcohol and a cotton swab, and about 1.5 hours.
 
-```bash
-git clone https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom && cd lenovo-smart-clock-2-kiosk-rom
-./clockrom.sh doctor --install   # checks/installs tools (asks first), fetches AOSP avbtool
-./clockrom.sh backup      # read-only full backup of your clock (~15 min) + verification
-./clockrom.sh build --webview ~/Downloads/<webview>.apk    # offline build from your backup
-./clockrom.sh flash       # restore rehearsal, then first flash (unlock + wipe) or update (keeps data)
-```
-Nothing is written to the clock unless you type the confirmation word the script shows. `./clockrom.sh restore` puts your stock firmware back. Details and manual recovery: [docs/FLASHING.md](docs/FLASHING.md), [docs/BACKUP_AND_RECOVERY.md](docs/BACKUP_AND_RECOVERY.md).
+Nothing is written to the clock unless you type the word the script asks for, and `./clockrom.sh restore` always puts stock back.
+
+1. **Get the project and tools.** `doctor --install` asks before installing anything (e2fsprogs, adb, libusb, [mtkclient](https://github.com/bkerler/mtkclient)).
+   ```bash
+   git clone https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom && cd lenovo-smart-clock-2-kiosk-rom
+   ./clockrom.sh doctor --install
+   ```
+2. **Clean the contacts.** Wipe the clock's pogo pads and the cable's pins with isopropyl alcohol and let them dry. A dirty contact is the main reason a backup drops out.
+3. **Back up the clock** (read-only, ~15 min). When asked: power unplugged, hold **both volume keys**, plug the power in, keep holding ~10 s. Keep the clock still.
+   ```bash
+   ./clockrom.sh backup
+   ```
+   Success: `BACKUP OK`. Run it a second time: both reads are then compared byte for byte. If the progress bar shows under ~1.5 MB/s, stop, clean and re-seat the cable, and start again.
+4. **Copy the backup off the computer.** It's your way back to stock and holds the clock's serial and calibration: `scripts/backup/pack_backup.sh backups/<backup> <somewhere safe>` (encrypted; `--plain` for a place only you can read).
+5. **Build the ROM** (on the computer only, ~5 min). The WebView APK is only needed the first time ([why](#why-you-bring-your-own-firmware-and-webview)).
+   ```bash
+   ./clockrom.sh build --webview ~/Downloads/<webview>.apk
+   ```
+   Success: `Built. Next: ./clockrom.sh flash`. Back up `keys/` too: later updates need the same key.
+6. **Flash** (~10 min, same key sequence as the backup):
+   ```bash
+   ./clockrom.sh flash
+   ```
+   First a harmless rehearsal (`REHEARSAL OK`), then the flash itself: on a clock that never ran the ROM it **erases the clock's data**, unlocks the bootloader and writes the ROM (`WRITE OK`). On a clock that already runs it, it's an update and keeps the data.
+7. **First boot:** unplug the cable and power on. An orange "unlocked" warning shows for ~5 s (normal from now on); the first boot takes a few minutes. Then see *First steps* below.
+
+Something not as described: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). More detail: [docs/FLASHING.md](docs/FLASHING.md), [docs/BACKUP_AND_RECOVERY.md](docs/BACKUP_AND_RECOVERY.md).
 
 `build` fetches the latest Kiosk Satellite (GitHub) and Simple Keyboard (F‑Droid) and checks every APK's package, signing certificate, 32‑bit ARM code and Android 10 compatibility before it goes in. With the Android SDK (platform 29, build‑tools 34, Java 21) our own apps are built from source; without it, the signed APKs from this repo's latest release are used.
 

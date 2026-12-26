@@ -3,7 +3,8 @@
 
 mtkclient 1.6.3 reports "Failed to dump partition …" in red after every partition it read correctly
 (xflash readflash returns b"" on success, and the caller treats that as a failure), and a yellow
-"Error on patching da1 version check" on every connection. Both showed on clocks whose backups verified
+"Error on patching da1 version check" on every connection, and a "SEJ Legacy Hardware … Results may be
+wrong" warning right before "Successfully wrote seccfg" when unlocking. Both showed on clocks whose backups verified
 byte for byte, and they make a good backup look broken. The full output still goes to the log (tee before
 this filter); whether a read worked is decided by our own check afterwards (verify_backup.py: every
 partition present with the size from the GPT), not by these lines.
@@ -18,6 +19,7 @@ import sys
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 FALSE_ALARMS = ("Failed to dump partition", "Failed to dump sector", "Failed to dump all partitions",
                 "Failed to dump some partitions", "Error on patching da1 version check",
+                "SEJ Legacy Hardware seems not to be configured correctly",   # during a successful seccfg unlock
                 "DeprecationWarning: pkg_resources", "__import__('pkg_resources')")
 BARE_HEADER = re.compile(r"^[A-Za-z_]+$")   # "DA_handler" alone: the first line of a two-line error
 

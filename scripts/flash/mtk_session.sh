@@ -57,7 +57,8 @@ case "$MODE" in
 esac
 echo "--- mtkclient will run:"; cat "$S"; echo "---"
 echo "Now: with the clock fully off (power adapter and pogo cable unplugged), hold BOTH volume keys and plug the pogo cable and power in."
-(cd "$LOG" && $MTK script "$S" 2>&1 | tee "$LOG/mtk_output.txt")
+# Full output to the log (the write count below reads it); on screen without mtkclient's false alarms.
+(cd "$LOG" && $MTK script "$S" 2>&1 | tee "$LOG/mtk_output.txt" | python3 -I -u "$ROOT/scripts/lib/mtk_quiet.py")
 
 if [ "$MODE" = rehearsal ]; then
   a=$(shasum -a 256 "$BK/partitions/logo.bin" | cut -d' ' -f1); b=$(shasum -a 256 "$LOG/logo.readback.bin" | cut -d' ' -f1)
@@ -79,3 +80,4 @@ if [ "$need" -gt 0 ] && [ "$got" -lt "$need" ]; then
   fi
   exit 3
 fi
+if [ "$need" -gt 0 ]; then echo "WRITE OK: all $need partitions written ($MODE)."; fi

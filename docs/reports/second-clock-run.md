@@ -82,6 +82,8 @@ Type `backup`, enter the Mac password, then: power unplugged, hold both volume k
 - Found while checking the log: `build_rom.sh` ran the privileged-permission check with `|| true`, so a real failure (which makes Android refuse to boot) would have been ignored. All three apps passed; a failed check now stops the build.
 
 ## For the tutorial rewrite
+*Applied 2026-12-26 in README → Quick start (numbered steps with what success looks like, cleaning the contacts, copy off, `--webview` only once) and FLASHING.md (a plain step-by-step section above the technical details). The flash step now also hides mtkclient's false alarms and ends with `WRITE OK`.*
+
 - **Say up front how fragile the pogo contact is.** Both failures were the contact. Secure the cable (rubber band or tape) so the pins press steadily, plug straight into the computer, and don't touch the clock during the read. That's the single most useful tip.
 - **Tell people how to judge the contact before waiting 40 minutes:** the read speed. Clock 1 read at 3–7 MB/s; under ~1.5 MB/s the contact is poor and a drop is likely, so stop, clean the pads and re-seat.
 - **Cleaning the pogo pads and pins** (isopropyl alcohol on a swab, check every spring pin springs back evenly, let it dry) belongs in the preparation steps, before the first read. On clock 2 it was the difference between three failures and a clean read.
