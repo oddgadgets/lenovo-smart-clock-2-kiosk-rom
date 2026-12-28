@@ -7,7 +7,7 @@ blueprint:
     skipped unless you turn that off.
   domain: automation
   author: Kiosk Clock ROM
-  source_url: https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom/blob/main/blueprints/automation/kioskclock/gesture_action.yaml
+  source_url: https://github.com/oddgadgets/lenovo-smart-clock-2-kiosk-rom/blob/main/blueprints/automation/kioskclock/gesture_action.yaml
   homeassistant:
     min_version: "2026.7.0"
   input:

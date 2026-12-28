@@ -24,7 +24,7 @@ import java.io.File;
  * turns it off; kioskclock_update_url points it at another release JSON (testing; the pin still applies).
  */
 final class OwnUpdater {
-    static final String RELEASES = "https://api.github.com/repos/vibribbonee/lenovo-smart-clock-2-kiosk-rom/releases/latest";
+    static final String RELEASES = "https://api.github.com/repos/oddgadgets/lenovo-smart-clock-2-kiosk-rom/releases/latest";
     static final String PINNED_CERT_SHA256 = "cd2a24e18ae6346eee70813a1001bb1febb401a384c52cc085e966c9303e4026";
     static final String SETTING = "kioskclock_app_updates", URL_SETTING = "kioskclock_update_url";
     /** package, release asset; ClockBridge last because installing it restarts us. */

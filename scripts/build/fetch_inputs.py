@@ -19,7 +19,7 @@ import apkcheck  # noqa: E402
 
 PREBUILT = os.path.join(ROOT, "rom", "prebuilt")
 UA = {"User-Agent": "kioskclock-rom-builder"}
-REPO = "vibribbonee/lenovo-smart-clock-2-kiosk-rom"
+REPO = "oddgadgets/lenovo-smart-clock-2-kiosk-rom"
 
 APKS = {
     "kiosk": dict(file="KioskSatellite.apk", package="me.jxl.kiosk_satellite",

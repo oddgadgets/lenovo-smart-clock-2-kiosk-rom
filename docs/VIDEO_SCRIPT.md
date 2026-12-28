@@ -29,7 +29,7 @@ From a stock Lenovo Smart Clock 2 to the kiosk ROM, connected to Home Assistant.
 
 ## Scene 2: get the project and tools
 ```bash
-git clone https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom && cd lenovo-smart-clock-2-kiosk-rom
+git clone https://github.com/oddgadgets/lenovo-smart-clock-2-kiosk-rom && cd lenovo-smart-clock-2-kiosk-rom
 ./clockrom.sh doctor --install
 ```
 **What happens:** checks for e2fsprogs, adb, libusb, Python and mtkclient, and installs what's missing. It asks before each install.

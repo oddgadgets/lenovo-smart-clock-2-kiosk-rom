@@ -25,7 +25,7 @@ from .const import DOMAIN, LOGGER
 from .entity import KioskClockEntity
 
 PARALLEL_UPDATES = 1
-RELEASES = "https://api.github.com/repos/vibribbonee/lenovo-smart-clock-2-kiosk-rom/releases/latest"
+RELEASES = "https://api.github.com/repos/oddgadgets/lenovo-smart-clock-2-kiosk-rom/releases/latest"
 INSTALL_WAIT_S = 180
 INSTALL_POLL_S = 10
 

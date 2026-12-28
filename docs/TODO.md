@@ -37,5 +37,5 @@ Release history: [CHANGELOG.md](../CHANGELOG.md).
 - Album art over Bluetooth depends on the phone; title and artist always arrive.
 
 ## Notes
-- **Keys** are backed up in the private repo `vibribbonee/lenovo-smart-clock-2-keys` (SjorsMaster has access). One set per builder, not per clock.
+- **Keys** are backed up in the private repo `oddgadgets/lenovo-smart-clock-2-keys`. One set per builder, not per clock.
 - **Wake word after a wipe** needs Kiosk Satellite's mic gain raised (~+17 dB) until the provisioning defaults above land.

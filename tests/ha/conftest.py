@@ -32,7 +32,7 @@ STATUS = {
     "kiosk_auto_update": True, "kiosk_update_result": "up to date", "kiosk_update_checked": 0,
     "bridge_version": "1.0.0", "apps_update_result": "up to date (v1.0.0)",
 }
-RELEASES = "https://api.github.com/repos/vibribbonee/lenovo-smart-clock-2-kiosk-rom/releases/latest"
+RELEASES = "https://api.github.com/repos/oddgadgets/lenovo-smart-clock-2-kiosk-rom/releases/latest"
 RELEASE = {"tag_name": "v1.0.1", "body": "Fixes", "html_url": "https://github.com/x/releases/tag/v1.0.1"}
 SETTINGS = {
     "kioskclock_mic_indicator": "pill", "kioskclock_mic_color": "#F29900", "kioskclock_mic_size": None,

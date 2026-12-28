@@ -5,7 +5,7 @@ ClockBridge runs on the clock and offers a small HTTP API on port **8765** plus 
 ## Recommended: the Kiosk Clock integration (no YAML)
 The repo contains a Home Assistant custom integration, `kioskclock` ([custom_components/kioskclock](../custom_components/kioskclock)). The clock shows up in HA by itself; you confirm it and type the API token once.
 
-1. **Install** with [HACS](https://hacs.xyz): HACS → ⋮ → *Custom repositories* → `https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom`, type *Integration* → download **Kiosk Clock** → restart Home Assistant.
+1. **Install** with [HACS](https://hacs.xyz): HACS → ⋮ → *Custom repositories* → `https://github.com/oddgadgets/lenovo-smart-clock-2-kiosk-rom`, type *Integration* → download **Kiosk Clock** → restart Home Assistant.
    Without HACS: copy `custom_components/kioskclock` into your HA `config/custom_components/` folder and restart.
 2. **Add the clock.** HA finds it via mDNS (`_kioskclock._tcp`, ROM with ClockBridge 0.9.0 or newer) and offers it under *Settings → Devices & services → Discovered*. Click *Add*. Not discovered (other VLAN, older ROM)? *Add integration → Kiosk Clock* and enter the clock's IP address (shown on the clock under quick panel → **Clock**).
 3. **Pair.** Choose *Pair on the clock*: the clock shows *"Home Assistant wants to connect"* with a 4-digit code (HA shows the same code); tap **Allow** on the clock. Nothing to type (ClockBridge 0.9.3+).
@@ -34,7 +34,7 @@ Kiosk Satellite brings its own entities for the screen, media volume, brightness
 **Automations:** use the device triggers (*Top of the clock double-tapped*, *Volume + held*, *Mic switch set to mute*, *Phone placed on the pad*, *Undocked*, …) or the event entities. Every pushed event is also fired on the bus as `kioskclock_event` with `device_id`, `type`, `value` and `trigger`.
 For a gesture that should only do something in HA, set it to *Home Assistant only* (`ha_event`). Gestures run on the clock, so they keep working when HA is down.
 
-**Blueprint:** *Kiosk Clock gesture* ([import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom/blob/main/blueprints/automation/kioskclock/gesture_action.yaml)): pick the clock's *Tap* or *Button hold* event, the gesture, and your actions. It skips taps that snooze or stop a ringing alarm. Example dashboards: [examples/](examples).
+**Blueprint:** *Kiosk Clock gesture* ([import](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/oddgadgets/lenovo-smart-clock-2-kiosk-rom/blob/main/blueprints/automation/kioskclock/gesture_action.yaml)): pick the clock's *Tap* or *Button hold* event, the gesture, and your actions. It skips taps that snooze or stop a ringing alarm. Example dashboards: [examples/](examples).
 
 ## Gestures
 Four gestures, each set to one action (on the clock: quick panel → **Clock**; in HA: the selects above):

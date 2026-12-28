@@ -44,7 +44,7 @@ Nothing is written to the clock unless you type the word the script asks for, an
 
 1. **Get the project and tools.** `doctor --install` asks before installing anything (e2fsprogs, adb, libusb, [mtkclient](https://github.com/bkerler/mtkclient)).
    ```bash
-   git clone https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom && cd lenovo-smart-clock-2-kiosk-rom
+   git clone https://github.com/oddgadgets/lenovo-smart-clock-2-kiosk-rom && cd lenovo-smart-clock-2-kiosk-rom
    ./clockrom.sh doctor --install
    ```
 2. **Clean the contacts.** Wipe the clock's pogo pads and the cable's pins with isopropyl alcohol and let them dry. A dirty contact is the main reason a backup drops out.
@@ -88,7 +88,7 @@ This repository ships **no Lenovo or Google binaries**: they're copyrighted and 
 ## Home Assistant
 Install the **Kiosk Clock** integration from this repository with HACS (*Custom repositories* → this repo's URL, type *Integration*), restart HA, and the clock appears under *Discovered*. Pair it by tapping **Allow** on the clock (or enter the token from quick panel → **Clock** → *API token*) and you get the dock light, phone and mic switch sensors, screen buttons, settings and tap/button triggers. Details and the YAML fallback: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 
-Starter automation: the **Kiosk Clock gesture** blueprint ([import it](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/vibribbonee/lenovo-smart-clock-2-kiosk-rom/blob/main/blueprints/automation/kioskclock/gesture_action.yaml)) runs your actions on a tap, double tap or button hold. Example dashboards: [docs/examples](docs/examples).
+Starter automation: the **Kiosk Clock gesture** blueprint ([import it](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/oddgadgets/lenovo-smart-clock-2-kiosk-rom/blob/main/blueprints/automation/kioskclock/gesture_action.yaml)) runs your actions on a tap, double tap or button hold. Example dashboards: [docs/examples](docs/examples).
 
 ## Updates
 The ROM's own apps update themselves over Wi-Fi from this repository's GitHub releases (ClockBridge checks every 12 h; `kioskclock_app_updates=0` turns it off), like Kiosk Satellite. Only image changes need a USB flash. The one persistent app, **ClockCore**, holds the microphone from the start of boot and nothing else, so it rarely changes.
