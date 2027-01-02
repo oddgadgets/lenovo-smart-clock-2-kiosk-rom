@@ -65,49 +65,24 @@ final class ChargeBase {
 
     boolean setLight(int level) {
         if (level < 0 || level > 10) throw new IllegalArgumentException("level must be 0..10");
-        IBinder b = binder();
-        if (b == null) return false;
-        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
-        try {
-            data.writeInterfaceToken(DESCRIPTOR);
-            data.writeByte((byte) level);
-            b.transact(SET_LED_BRI, data, reply, 0);
-            reply.readException();
-            return true;
-        } catch (Exception e) {
-            return false;
-        } finally {
-            data.recycle();
-            reply.recycle();
-        }
+        return call(SET_LED_BRI, (byte) level, reply -> Boolean.TRUE) != null;
     }
 
-    private byte[] callBytes(int code) {
+    private byte[] callBytes(int code) { return call(code, null, Parcel::createByteArray); }
+
+    private String callString(int code) { return call(code, null, Parcel::readString); }
+
+    /** One call to the dock service, with an optional byte argument. Null when the service is missing or failed. */
+    private <T> T call(int code, Byte arg, java.util.function.Function<Parcel, T> read) {
         IBinder b = binder();
         if (b == null) return null;
         Parcel data = Parcel.obtain(), reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(DESCRIPTOR);
+            if (arg != null) data.writeByte(arg);
             b.transact(code, data, reply, 0);
             reply.readException();
-            return reply.createByteArray();
-        } catch (Exception e) {
-            return null;
-        } finally {
-            data.recycle();
-            reply.recycle();
-        }
-    }
-
-    private String callString(int code) {
-        IBinder b = binder();
-        if (b == null) return null;
-        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
-        try {
-            data.writeInterfaceToken(DESCRIPTOR);
-            b.transact(code, data, reply, 0);
-            reply.readException();
-            return reply.readString();
+            return read.apply(reply);
         } catch (Exception e) {
             return null;
         } finally {
