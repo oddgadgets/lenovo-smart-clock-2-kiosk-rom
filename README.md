@@ -1,34 +1,35 @@
-# Lenovo Smart Clock 2 — Kiosk Appliance ROM
+# Lenovo Smart Clock 2 Kiosk ROM
 
 Turns a Lenovo Smart Clock 2 (CD‑24502F, MediaTek MT8167S, Android 10, 1 GB RAM, 32‑bit) into a Google‑free, single‑purpose Home Assistant kiosk running **[Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite)**: modern WebView, working wake word, on‑screen navigation and quick settings, dock night light and phone‑charging state, and a setup that survives a factory reset.
 
-> **Disclaimer.** Not affiliated with Lenovo, Google or MediaTek. This repository contains **only scripts, our own apps and documentation — no Lenovo firmware**. You build the ROM from a backup of *your own* clock. Unlocking and flashing can brick a device; the backup/restore path documented here is tested on one unit, not guaranteed for yours. Use at your own risk.
+> **Disclaimer.** Not affiliated with Lenovo, Google or MediaTek. This repository contains **only scripts, our own apps and documentation, no Lenovo firmware**. You build the ROM from a backup of *your own* clock. Unlocking and flashing can brick a device; the backup/restore path documented here is tested on one unit, not guaranteed for yours. Use at your own risk.
 
 ## Status
-**1.2.0**, built from stock firmware **1.2.2.627** and running daily on a real clock. Tested on one unit. What changed per release: [CHANGELOG.md](CHANGELOG.md); still open (factory-reset test, out-of-the-box Kiosk defaults): [docs/TODO.md](docs/TODO.md).
+Latest release **1.1.2**, built from stock firmware **1.2.2.627** and running daily on one real clock. 1.2.0 (new screens, wake-up light) is in [CHANGELOG.md](CHANGELOG.md) and not released yet. Still open: [docs/TODO.md](docs/TODO.md).
 
 ## What you get
 | | |
 |---|---|
 | **Kiosk Satellite** | the only home app, starts on boot, recovers after crashes, updated automatically from its GitHub releases (signature-checked) |
 | **Modern WebView** | Google WebView you supply (tested: 157) replaces the 2019 WebView 74; updatable |
-| **Voice that works** | ClockBridge holds the mic at 48 kHz stereo from early boot, working around a MediaTek MT8167 capture bug ([details](docs/PERFORMANCE_BASELINE.md)) |
+| **Voice that works** | ClockCore holds the mic at 48 kHz stereo from early boot, working around a MediaTek MT8167 capture bug ([details](docs/PERFORMANCE_BASELINE.md)) |
 | **Navigation** | swipe up from the bottom edge: Back · Home · ♫ (the firmware has no SystemUI) |
 | **Media controls** | anything that plays (Bluetooth from your phone, Kiosk Satellite, SmartTube): a mini player at the bottom, a full player with art, controls and volume from ♫; stays out of the way of alarms and the voice assistant |
 | **Bluetooth speaker** | tap the Bluetooth tile, pair *Smart Clock 2* from your phone, play |
 | **Extras** | optional apps installed from their official releases and kept updated: **SmartTube** (YouTube without Google services, a cast target for the YouTube app) |
 | **Quick settings** | swipe down from the top edge: brightness + Auto, volume, dock light, Wi‑Fi, Bluetooth (tap: pair a phone), Night light, Screen off (tap to wake), **Clock** (the clock's own settings, Android Settings, restart) |
 | **Hardware** | volume keys with click (they set the alarm volume while one rings); a firm tap on top snoozes a ringing alarm, a double tap stops it (like stock); wake-up light: the dock light and/or HA lights fade in before an alarm; hold Vol+ / Vol− and both taps can each be set to a shortcut (voice assistant, play/pause, mute, dock light, night light, screen off/toggle, alarm snooze/stop, or just an HA event); mic‑switch indicator (several styles); dock events |
-| **Home Assistant** | **Kiosk Clock integration** (HACS): the clock is discovered automatically; dock light, phone charging, mic switch, screen, settings and tap/button triggers as entities, no YAML — [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) |
-| **Out of the box** | first boot after flash/reset sets home app, keyboard, nav bar, disables leftovers, no screen timeout — no Google setup |
+| **Home Assistant** | **Kiosk Clock integration** (HACS): the clock is discovered automatically; dock light, phone charging, mic switch, screen, settings and tap/button triggers as entities, no YAML: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) |
+| **Out of the box** | first boot after flash/reset sets home app, keyboard, nav bar, disables leftovers, no screen timeout; no Google setup |
 
 ## Architecture
 ```
-Stock firmware 1.2.2.627 — preloader, LK, boot/kernel, vendor, system and identity partitions byte-identical
+Stock firmware 1.2.2.627: preloader, LK, boot/kernel, vendor, system and identity partitions byte-identical
 └─ super ─ product (rebuilt from the stock product image)
      ├─ Kiosk Satellite, Google WebView, Simple Keyboard     prebuilt, signed by their authors
-     ├─ ClockBridge   (apps/ClockBridge, priv-app, persistent) mic anchor, dock (charge_base), HA API/webhook,
-     │                                                         button shortcuts, first-boot setup, Kiosk updater
+     ├─ ClockCore     (apps/ClockCore, priv-app, persistent)  mic anchor, from early boot
+     ├─ ClockBridge   (apps/ClockBridge, priv-app)            dock (charge_base), HA API/webhook, button shortcuts,
+     │                                                         first-boot setup, app updates
      ├─ KioskNav      (apps/KioskNav)                         nav bar, quick panel, brightness popup, mic indicator
      ├─ framework overlay                                     Google WebView as valid provider
      ├─ etc/ permissions, default permissions, power whitelist, provision.json (first-boot config)
@@ -82,7 +83,7 @@ Problems? [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). What changed from 
 
 ### Why you bring your own firmware and WebView
 This repository ships **no Lenovo or Google binaries**: they're copyrighted and not ours to redistribute, and a repo that hosts them gets taken down. So:
-- **Firmware** comes from *your* clock: `./clockrom.sh backup` dumps it, and the ROM is built from that dump. The backup is also your way back to stock, so it's step one anyway. Keep it private — it holds your clock's serial, MAC addresses and calibration data.
+- **Firmware** comes from *your* clock: `./clockrom.sh backup` dumps it, and the ROM is built from that dump. The backup is also your way back to stock, so it's step one anyway. Keep it private: it holds your clock's serial, MAC addresses and calibration data.
 - **Google WebView**: the clock's own WebView is Chromium 74 (2019), too old for current Home Assistant dashboards. Download Android System WebView from **[APKMirror](https://www.apkmirror.com/apk/google-inc/android-system-webview/)**: latest **stable** release (not Beta/Dev/Canary) → variant **armeabi‑v7a**, **nodpi**, minimum Android ≤ 10 → the plain **.apk** (not an `.apkm` bundle, not Trichrome). Pass it with `--webview FILE`. The script refuses a wrong variant or a file not signed by Google. Already have a newer WebView on the clock? `--webview-from-device` pulls it over adb. `--no-webview` keeps WebView 74.
 
 ## Home Assistant
