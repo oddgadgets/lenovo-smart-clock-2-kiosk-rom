@@ -70,3 +70,75 @@ async def test_fade_and_cancel(hass: HomeAssistant, mock_clock, config_entry, ha
     await _hook(hass, config_entry, hass_client_no_auth, "start:600")
     await _hook(hass, config_entry, hass_client_no_auth, "cancel")
     assert off and off[-1].data["entity_id"] == ["light.bedroom"]
+
+
+def _real_lights(hass: HomeAssistant, broken: str = "") -> list:
+    """turn_on like real lights: they are on at the asked brightness afterwards; one may fail."""
+    from homeassistant.exceptions import HomeAssistantError
+    on: list = []
+
+    async def turn_on(call):
+        entity_id = call.data["entity_id"]
+        if entity_id == broken:
+            raise HomeAssistantError("light not responding")
+        on.append(call)
+        old = hass.states.get(entity_id)
+        hass.states.async_set(entity_id, "on", {**(old.attributes if old else {}),
+                                                "brightness": round(call.data["brightness_pct"] * 255 / 100)})
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    return on
+
+
+async def test_fade_leaves_a_brighter_light_alone(hass: HomeAssistant, mock_clock, config_entry,
+                                                  hass_client_no_auth) -> None:
+    """A light already on at 80 % is not dimmed to 1 % when the fade starts."""
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(config_entry, options={"wake_lights": ["light.bedroom"], "wake_max_pct": 60})
+    await _setup(hass, config_entry)
+    hass.states.async_set("light.bedroom", "on", {"brightness": 204})
+    on = _real_lights(hass)
+    await _hook(hass, config_entry, hass_client_no_auth, "start:1")
+    await config_entry.runtime_data.wake._task
+    assert on == []
+    assert hass.states.get("light.bedroom").attributes["brightness"] == 204
+
+
+async def test_fade_stops_for_a_light_dimmed_by_hand(hass: HomeAssistant, mock_clock, config_entry,
+                                                     hass_client_no_auth, monkeypatch) -> None:
+    """Someone dims a light during the fade: the fade leaves that light to them."""
+    from custom_components.kioskclock import wake
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(config_entry, options={"wake_lights": ["light.bedroom"], "wake_max_pct": 100})
+    await _setup(hass, config_entry)
+    hass.states.async_set("light.bedroom", "off", {})
+    on = _real_lights(hass)
+    clock = iter([0, 0, 60, 90, 100])
+    from types import SimpleNamespace
+    # Only the wake module's clock and sleep: the event loop keeps the real ones.
+    monkeypatch.setattr(wake, "time", SimpleNamespace(monotonic=lambda: next(clock, 200)))
+
+    async def sleep(_):  # at 75 % (the fade has reached 50 %), someone dims it to 1 %
+        if len(on) == 3:
+            hass.states.async_set("light.bedroom", "on", {"brightness": 3})
+
+    monkeypatch.setattr(wake, "asyncio", SimpleNamespace(sleep=sleep))
+    await _hook(hass, config_entry, hass_client_no_auth, "start:120")
+    await config_entry.runtime_data.wake._task
+    assert [c.data["brightness_pct"] for c in on] == [1, 50, 75]
+    assert hass.states.get("light.bedroom").attributes["brightness"] == 3
+
+
+async def test_fade_goes_on_without_a_broken_light(hass: HomeAssistant, mock_clock, config_entry,
+                                                   hass_client_no_auth) -> None:
+    """One light that fails doesn't stop the others."""
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        config_entry, options={"wake_lights": ["light.hall", "light.bedroom"], "wake_max_pct": 50})
+    await _setup(hass, config_entry)
+    hass.states.async_set("light.hall", "off", {})
+    hass.states.async_set("light.bedroom", "off", {})
+    on = _real_lights(hass, broken="light.hall")
+    await _hook(hass, config_entry, hass_client_no_auth, "start:1")
+    await config_entry.runtime_data.wake._task
+    assert on and on[-1].data == {"entity_id": "light.bedroom", "brightness_pct": 50}

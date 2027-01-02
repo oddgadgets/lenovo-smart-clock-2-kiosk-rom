@@ -15,6 +15,7 @@ The clock's own screens, redone. Updates over Wi-Fi; nothing to flash.
 - **More than one clock:** `clockrom.sh` tells clocks apart by their backup. A second clock gets its own rehearsal and the first-flash choice (before, a Mac that had flashed one clock treated every clock as an update); a build made from another clock's backup isn't flashed; the backup check only compares reads of the same clock.
 - **Windows:** `clockrom.sh` runs in WSL 2 (untested; see docs/WINDOWS.md) and says so instead of refusing.
 - Home Assistant: *Touch sounds* switch; media control options match the clock's wording.
+- Home Assistant wake-up light: a light that is already brighter isn't dimmed to 1 % at the start; a light you dim or switch off during the fade is left alone; one light that doesn't respond no longer stops the others.
 
 ## 1.1.2 (2026-11-27)
 - The clock's apps carry the release version again (1.1.1 shipped them as 1.1.0, so Home Assistant kept offering an update). They update over Wi-Fi; nothing else changes.

@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 import time
 
-from homeassistant.components.light import ATTR_BRIGHTNESS_PCT, ATTR_TRANSITION, LightEntityFeature
+import voluptuous as vol
+from homeassistant.components.light import ATTR_BRIGHTNESS, ATTR_BRIGHTNESS_PCT, ATTR_TRANSITION, LightEntityFeature
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_OFF
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import CONF_WAKE_LIGHTS, CONF_WAKE_MAX_PCT, LOGGER
 
@@ -56,7 +58,8 @@ class WakeLightRunner:
         max_pct = int(self.entry.options.get(CONF_WAKE_MAX_PCT, 100))
         # Lights that were off before the fade: turned off again if the alarm is cancelled.
         self._was_off = {e for e in lights if (s := self.hass.states.get(e)) is not None and s.state == STATE_OFF}
-        sent: set[str] = set()
+        reached: dict[str, int] = {}  # per light: the level it has surely reached by now
+        sent: dict[str, int] = {}  # per light: the level last asked for
         active = list(lights)
         start = time.monotonic()
         LOGGER.debug("Wake-up light: fading %s to %s%% over %s s", lights, max_pct, seconds)
@@ -66,16 +69,35 @@ class WakeLightRunner:
             pct = max(1, round(max_pct * frac))
             for entity_id in list(active):
                 state = self.hass.states.get(entity_id)
-                # Gone, or switched off by someone after we turned it on: leave it alone.
-                if state is None or (entity_id in sent and state.state == STATE_OFF):
+                level = _level(state)
+                # Gone, or switched off or dimmed by someone after we turned it on: theirs now.
+                if state is None or (entity_id in sent and (
+                        state.state == STATE_OFF or (level is not None and level < reached.get(entity_id, 0) - 10))):
                     active.remove(entity_id)
+                    continue
+                if level is not None and level >= pct and entity_id not in sent:
+                    # Already on at least this bright: never dim it. It joins once the fade catches up.
                     continue
                 data = {ATTR_ENTITY_ID: entity_id, ATTR_BRIGHTNESS_PCT: pct}
                 if frac < 1 and int(state.attributes.get(ATTR_SUPPORTED_FEATURES, 0)) & LightEntityFeature.TRANSITION:
                     data[ATTR_TRANSITION] = STEP_S
-                await self.hass.services.async_call("light", "turn_on", data, blocking=True)
-                sent.add(entity_id)
+                try:
+                    await self.hass.services.async_call("light", "turn_on", data, blocking=True)
+                except (HomeAssistantError, vol.Invalid) as err:
+                    LOGGER.warning("Wake-up light: %s left out: %s", entity_id, err)
+                    active.remove(entity_id)
+                    continue
+                reached[entity_id] = sent.get(entity_id, 0)
+                sent[entity_id] = pct
             if frac >= 1:
                 break
             await asyncio.sleep(min(STEP_S, max(1.0, seconds - elapsed)))
         self._was_off = set()
+
+
+def _level(state) -> int | None:
+    """The light's brightness in percent: 0 when off, None when it doesn't say."""
+    if state is None or state.state == STATE_OFF:
+        return 0
+    brightness = state.attributes.get(ATTR_BRIGHTNESS)
+    return round(int(brightness) * 100 / 255) if isinstance(brightness, (int, float)) else None
